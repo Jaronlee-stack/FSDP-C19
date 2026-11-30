@@ -32,7 +32,8 @@ if (require.main === module) {
   const app = createApp();
   config.warnings.forEach(w => console.warn('[config] ' + w));
   const server = app.listen(config.PORT, () => {
-    const url = `http://localhost:${config.PORT}`;
+    /* APP_PUBLIC_URL is the address people open (Docker publishes the container's port on another one; Render has its own https address) */
+    const url = (process.env.APP_PUBLIC_URL || `http://localhost:${config.PORT}`).replace(/\/+$/, '');
     console.log(`\n🚀 ASK server running at ${url}`);
     console.log(`📍 API endpoint: ${url}${config.API_PREFIX}`);
     console.log(`📱 Student portal: ${url}/student_portal/login.html`);

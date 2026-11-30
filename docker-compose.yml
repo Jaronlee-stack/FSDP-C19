@@ -21,6 +21,7 @@ services:
     env_file: .env
     environment:
       PORT: 3000
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost:${APP_PORT:-3100}}
       DB_HOST: db
       DB_PORT: 5432
       DB_NAME: ${DB_NAME:-FSDP}
