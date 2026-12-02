@@ -28,6 +28,11 @@ if (env.APP_FAKE_TODAY) {
 
 if (env.TELEGRAM_BOT_TOKEN && !env.TELEGRAM_WEBHOOK_SECRET) warnings.push('TELEGRAM_WEBHOOK_SECRET is not set: the Telegram webhook rejects every update until it is.');
 
+/* Stripe (test mode for this project). Payments fall back to the old synchronous mock when no secret key is set. */
+const stripeSecret = env.STRIPE_SECRET_KEY || null;
+if (stripeSecret && isProd && stripeSecret.startsWith('sk_test_')) warnings.push('STRIPE_SECRET_KEY is a TEST key but NODE_ENV=production.');
+if (stripeSecret && !env.STRIPE_WEBHOOK_SECRET) warnings.push('STRIPE_WEBHOOK_SECRET is not set: the Stripe webhook cannot verify events until it is.');
+
 /* the bot's public @name (letters, digits, underscore), shown on the student profile as the Open bot link. Optional: looked up with getMe when empty. */
 const botUsername = /^@?[A-Za-z0-9_]{3,64}$/.test((env.TELEGRAM_BOT_USERNAME || '').trim()) ? env.TELEGRAM_BOT_USERNAME.trim().replace(/^@/, '') : null;
 
@@ -61,6 +66,12 @@ module.exports = {
     adminChatId: env.TELEGRAM_ADMIN_CHAT_ID || null,
     webhookSecret: env.TELEGRAM_WEBHOOK_SECRET || null,
     botUsername
+  } : null,
+  /* Stripe: enabled only when a secret key is present. publishableKey is safe to send to the browser. */
+  stripe: stripeSecret ? {
+    secretKey: stripeSecret,
+    publishableKey: env.STRIPE_PUBLISHABLE_KEY || null,
+    webhookSecret: env.STRIPE_WEBHOOK_SECRET || null
   } : null,
   /* Ben: the Ben Bot vault and the local Ollama model. Ben stays off (escalates everything) until OLLAMA_MODEL is set. */
   ben: {

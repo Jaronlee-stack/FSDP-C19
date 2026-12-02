@@ -11,7 +11,11 @@ const mcModel = require('../models/mcModel');
 const policyModel = require('../models/policyModel');
 const referenceService = require('./referenceService');
 const referenceModel = require('../models/referenceModel');
+const stripeService = require('./stripeService');
 const { nextId } = require('../models/ids');
+
+/* map our stored method label to what the browser shows; Stripe decides the real method at checkout */
+const round2 = n => Math.round(n * 100) / 100;
 
 const expiryFor = (def, from) => (def.valid_months ? clock.addMonths(from, def.valid_months) : clock.addDays(from, def.valid_days));
 
@@ -60,14 +64,55 @@ async function buy(user, { packageId, method }) {
     const policies = await policyModel.getAll(tx);
     if (def.lessons === null && active.some(p => p.unlimited)) throw conflict('Your Unlimited plan is already active.', 'ALREADY_ACTIVE');
     if (active.length >= policies.max_packages) throw conflict(`You already hold ${policies.max_packages} packages. Buy another once one runs out or expires.`, 'PACKAGE_LIMIT');
+
+    const itemName = def.lessons === null ? 'Unlimited · 2 weeks' : def.name;
+    const amount = round2(def.price);
     const packId = await nextId(tx, 'student_package', 'id', 'SP-', 3);
     await packageModel.insert({ id: packId, userId: user.id, packageId: def.id, lessonsTotal: def.lessons, purchasedAt: today, expiresAt: expiryFor(def, today) }, tx);
     const payId = await nextId(tx, 'payment', 'id', 'L-', 4);
     const invoiceNo = await nextId(tx, 'payment', 'invoice_no', 'INV-', 7);
-    await paymentModel.insertPaid({ id: payId, invoiceNo, userId: user.id, item: def.lessons === null ? 'Unlimited · 2 weeks' : def.name, kind: 'Package', amount: def.price, method, packageId: packId, at: now }, tx);
+
+    /* Stripe path: create a PaymentIntent, record the payment as Processing, and hand the
+       clientSecret back so the browser can confirm with card/PayNow. The webhook later marks
+       it Paid (or Failed, which releases the package). The amount is always from def.price. */
+    if (stripeService.isEnabled()) {
+      const intent = await stripeService.createIntent({
+        amountCents: Math.round(amount * 100), currency: 'sgd', description: `${itemName} (${invoiceNo})`,
+        metadata: { paymentId: payId, invoiceNo, userId: user.id, kind: 'Package', packageId: packId }
+      });
+      await paymentModel.insertProcessing({ id: payId, invoiceNo, userId: user.id, item: itemName, kind: 'Package', amount, method: 'Stripe', packageId: packId, at: now, intentId: intent.id }, tx);
+      const created = await packageModel.getOwn(packId, user.id, tx);
+      const payment = await paymentModel.getOwn(payId, user.id, tx);
+      return {
+        requiresPayment: true,
+        clientSecret: intent.client_secret,
+        publishableKey: stripeService.publishableKey(),
+        package: packShape(created), unlimited: created.unlimited,
+        payment: { id: payment.id, invoiceNo: payment.invoice_no, item: payment.item, amount: payment.amount, method: payment.method, status: payment.status, date: payment.paid_at }
+      };
+    }
+
+    /* Fallback mock (Stripe not configured): record as Paid immediately, as before. */
+    await paymentModel.insertPaid({ id: payId, invoiceNo, userId: user.id, item: itemName, kind: 'Package', amount, method, packageId: packId, at: now }, tx);
     const created = await packageModel.getOwn(packId, user.id, tx);
     const payment = await paymentModel.getOwn(payId, user.id, tx);
-    return { package: packShape(created), unlimited: created.unlimited, payment: { id: payment.id, invoiceNo: payment.invoice_no, item: payment.item, amount: payment.amount, method: payment.method, status: payment.status, date: payment.paid_at } };
+    return { requiresPayment: false, package: packShape(created), unlimited: created.unlimited, payment: { id: payment.id, invoiceNo: payment.invoice_no, item: payment.item, amount: payment.amount, method: payment.method, status: payment.status, date: payment.paid_at } };
+  });
+}
+
+/* Called by the Stripe webhook. Confirms or fails the payment behind an intent, out of band from the browser. */
+async function confirmByIntent(intentId, succeeded, note) {
+  return withTx(async tx => {
+    const row = await paymentModel.getByIntent(intentId, tx);
+    if (!row) return { matched: false };
+    if (row.status !== 'Processing') return { matched: true, alreadyFinal: row.status };
+    if (succeeded) {
+      await paymentModel.markPaidByIntent(intentId, clock.now(), tx);
+      return { matched: true, status: 'Paid', paymentId: row.id };
+    }
+    await paymentModel.markFailedByIntent(intentId, note || 'Payment failed at Stripe', tx);
+    if (row.student_package_id) await packageModel.retire(row.student_package_id, tx);   // a failed charge releases the package
+    return { matched: true, status: 'Failed', paymentId: row.id };
   });
 }
 
@@ -99,4 +144,4 @@ async function withdrawExtension(user, id) {
   return { ok: true };
 }
 
-module.exports = { overview, buy, requestExtension, withdrawExtension, packShape, splitActive, mcShape, expiryFor };
+module.exports = { overview, buy, confirmByIntent, requestExtension, withdrawExtension, packShape, splitActive, mcShape, expiryFor };
