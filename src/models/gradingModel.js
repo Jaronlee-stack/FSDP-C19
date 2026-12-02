@@ -25,6 +25,8 @@ const insertApplication = (a, db) => query(
   `INSERT INTO grading_application (id, user_id, from_rank_id, to_rank_id, session_id, submitted_at, status, note, fee_payment_id)
    VALUES ($1, $2, $3, $4, $5, $6, 'Submitted', $7, $8)`, [a.id, a.userId, a.fromRank, a.toRank, a.sessionId, a.at, a.note, a.paymentId], db);
 const withdraw = (id, db) => query(`UPDATE grading_application SET status = 'Withdrawn' WHERE id = $1 AND status = 'Submitted'`, [id], db).then(r => r.rowCount > 0);
+/* withdraw the application whose fee payment failed at Stripe */
+const withdrawByPayment = (paymentId, db) => query(`UPDATE grading_application SET status = 'Withdrawn' WHERE fee_payment_id = $1 AND status = 'Submitted'`, [paymentId], db).then(r => r.rowCount > 0);
 
 /* examiner feedback on the student's past gradings, newest first (their own rows only) */
 const feedbackFor = (userId, db) => query(
@@ -113,6 +115,6 @@ const setPromotion = (sessionId, userId, status, by, at, db) => query(
     WHERE session_id = $1 AND user_id = $2 AND promotion_status = 'Pending approval'`, [sessionId, userId, status, by, at], db).then(r => r.rowCount > 0);
 module.exports = {
   adminApplications, getApplication, decideApplication, addCandidate, nextScheduledSession, pendingPromotions, lockPromotion, setPromotion,
-  nextSession, getSession, openApplication, getOwnApplication, insertApplication, withdraw, feedbackFor, historyFor, promotedSince,
+  nextSession, getSession, openApplication, getOwnApplication, insertApplication, withdraw, withdrawByPayment, feedbackFor, historyFor, promotedSince,
   panelsFor, panelOf, candidatesOf, lockCandidate, scoreCandidate, insertHistory, setSessionStatus
 };

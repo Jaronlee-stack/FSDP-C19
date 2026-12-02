@@ -15,6 +15,10 @@ function createApp() {
   app.use(security());
   app.use(cookieParser());
 
+  /* Stripe webhook: must receive the RAW body for signature verification, so it is mounted
+     BEFORE express.json(). Stripe calls this server-to-server, no auth cookie. */
+  app.post(config.API_PREFIX + '/payments/webhook', express.raw({ type: 'application/json' }), require('./src/controllers/paymentWebhookController').handle);
+
   /* API: JSON only (mutating requests must be application/json: see middleware/requireJson.js) */
   app.use(config.API_PREFIX, express.json({ limit: '100kb' }), require('./src/routes'));
 

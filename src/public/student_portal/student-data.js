@@ -84,6 +84,25 @@ ASK.load.timetable = async weekStart => ASK.get('/student/timetable' + (weekStar
 ASK.act.book = lessonId => ASK.post('/student/bookings', { lessonId });
 ASK.act.cancel = lessonId => ASK.del('/student/bookings/' + encodeURIComponent(lessonId));
 ASK.act.buy = (packageId, method = 'Visa') => ASK.post('/student/packages', { packageId, method });
+
+/* ---------- Stripe (test mode) ---------- */
+/* load Stripe.js once, on demand */
+ASK.stripeJs = null;
+ASK.loadStripeJs = () => (ASK.stripeJs = ASK.stripeJs || new Promise((resolve, reject) => {
+  if (window.Stripe) return resolve(window.Stripe);
+  const s = document.createElement('script');
+  s.src = 'https://js.stripe.com/v3/'; s.onload = () => resolve(window.Stripe); s.onerror = () => reject(new Error('Could not load Stripe.js'));
+  document.head.appendChild(s);
+}));
+/* poll our own API until a payment leaves Processing (the webhook flips it). Resolves with the final status. */
+ASK.waitForPayment = async (paymentId, tries = 20, gapMs = 1500) => {
+  for (let i = 0; i < tries; i++) {
+    const p = await ASK.get('/student/payments/' + encodeURIComponent(paymentId)).catch(() => null);
+    if (p && p.status && p.status !== 'Processing') return p.status;
+    await new Promise(r => setTimeout(r, gapMs));
+  }
+  return 'Processing';
+};
 ASK.act.extension = (packId, body) => ASK.post(`/student/packages/${encodeURIComponent(packId)}/extension-requests`, body);
 ASK.act.withdrawExtension = id => ASK.del('/student/extension-requests/' + encodeURIComponent(id));
 ASK.act.rate = body => ASK.post('/student/feedback', body);
