@@ -15,6 +15,23 @@ const insertPaid = (p, db) => query(
    VALUES ($1, $2, $3, $4, $5, $6, $7, 'Paid', $8, $9, $10, $10)`,
   [p.id, p.invoiceNo, p.userId, p.item, p.kind, p.amount, p.method, p.channel || 'online', p.packageId || null, p.at], db);
 
+/* a pending online charge awaiting Stripe confirmation: status 'Processing', no paid_at (the table check), with the intent id */
+const insertProcessing = (p, db) => query(
+  `INSERT INTO payment (id, invoice_no, user_id, item, kind, amount, method, status, channel, student_package_id, created_at, stripe_payment_intent_id)
+   VALUES ($1, $2, $3, $4, $5, $6, $7, 'Processing', $8, $9, $10, $11)`,
+  [p.id, p.invoiceNo, p.userId, p.item, p.kind, p.amount, p.method, p.channel || 'online', p.packageId || null, p.at, p.intentId], db);
+
+const getByIntent = (intentId, db) => query(
+  `SELECT id, user_id, status, student_package_id, amount, invoice_no, item, method FROM payment WHERE stripe_payment_intent_id = $1`, [intentId], db).then(r => r.rows[0] || null);
+
+/* flip a Processing row to Paid when Stripe confirms. paid_at is set here (the table check ties Paid to paid_at). */
+const markPaidByIntent = (intentId, at, db) => query(
+  `UPDATE payment SET status = 'Paid', paid_at = $2 WHERE stripe_payment_intent_id = $1 AND status = 'Processing'`, [intentId, at], db).then(r => r.rowCount > 0);
+
+/* flip a Processing row to Failed when Stripe reports a failed charge */
+const markFailedByIntent = (intentId, note, db) => query(
+  `UPDATE payment SET status = 'Failed', paid_at = NULL, note = $2 WHERE stripe_payment_intent_id = $1 AND status = 'Processing'`, [intentId, note || null], db).then(r => r.rowCount > 0);
+
 /* money the member still owes: outstanding or failed charges */
 const hasUnpaid = (userId, db) => query(
   `SELECT 1 FROM payment WHERE user_id = $1 AND status = 'Outstanding' LIMIT 1`, [userId], db).then(r => r.rowCount > 0);
@@ -63,4 +80,4 @@ const markPaid = (id, method, channel, at, db) => query(
 const setStatus = (id, status, note, db) => query(
   `UPDATE payment SET status = $2, note = $3, paid_at = CASE WHEN $4::boolean THEN paid_at ELSE NULL END WHERE id = $1`, [id, status, note, status === 'Paid' || status === 'Refunded'], db);
 const setAmount = (id, amount, note, db) => query(`UPDATE payment SET amount = $2, note = $3 WHERE id = $1`, [id, amount, note], db);
-module.exports = { listForUser, getOwn, insertPaid, hasUnpaid, listLedger, getLedgerRow, deskPaidOn, stats, insert, markPaid, setStatus, setAmount };
+module.exports = { listForUser, getOwn, insertPaid, insertProcessing, getByIntent, markPaidByIntent, markFailedByIntent, hasUnpaid, listLedger, getLedgerRow, deskPaidOn, stats, insert, markPaid, setStatus, setAmount };

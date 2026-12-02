@@ -215,11 +215,43 @@ function openBuy(id) {
     <div class="slide" id="buySlide"><div class="fill"></div><div class="lbl"><em>Slide to pay ${money(p.amt)}</em></div><div class="knob" role="slider" tabindex="0" aria-label="Slide to pay" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">${icon('arrow')}</div></div>`);
   slideCommit($('#buySlide'), async () => {
     try {
-      await ASK.act.buy(p.id, 'Visa');
-      await ASK.load.packages();
-      renderPassViews();
+      const res = await ASK.act.buy(p.id, 'Stripe');
+      if (res && res.requiresPayment) { await payWithStripe(res, p); return; }
+      // fallback mock (Stripe off): package is already Paid
+      await ASK.load.packages(); renderPassViews();
       setTimeout(() => { closeModal(); toast(`${p.t} added. Receipt sent by email.`); }, 500);
     } catch (e) { closeModal(); ASK.errToast(e); await ASK.load.packages().then(renderPassViews).catch(() => {}); }
+  });
+}
+
+/* Stripe checkout step: swap the modal to a Payment Element (card + PayNow), confirm,
+   then wait for the webhook to mark the payment Paid before refreshing. */
+async function payWithStripe(res, p) {
+  const Stripe = await ASK.loadStripeJs();
+  openModal(`<h3 id="modalTitle">Pay ${money(p.amt)}</h3><p class="sub">Card or PayNow — this is Stripe test mode, use card 4242 4242 4242 4242.</p>
+    <div id="pay-el" style="margin:16px 0;min-height:40px"></div>
+    <div class="acts"><button class="sbtn dark arrow" id="payNow" type="button">Pay ${money(p.amt)}</button><button class="sbtn ghost" data-close type="button">Cancel</button></div>
+    <div id="payMsg" class="sub" style="margin-top:10px"></div>`);
+  const stripe = Stripe(res.publishableKey);
+  const elements = stripe.elements({ clientSecret: res.clientSecret, appearance: { theme: 'stripe' } });
+  elements.create('payment').mount('#pay-el');
+  const msg = (t) => { const m = $('#payMsg'); if (m) m.textContent = t; };
+  $('#payNow').addEventListener('click', async () => {
+    const btn = $('#payNow'); btn.disabled = true; msg('Processing…');
+    const { error } = await stripe.confirmPayment({ elements, confirmParams: { return_url: location.href }, redirect: 'if_required' });
+    if (error) { btn.disabled = false; msg(error.message || 'Payment failed.'); return; }
+    msg('Confirming with the dojo…');
+    const status = await ASK.waitForPayment(res.payment.id);
+    if (status === 'Paid') {
+      await ASK.load.packages(); renderPassViews();
+      closeModal(); toast(`${p.t} added. Receipt sent by email.`);
+    } else if (status === 'Failed') {
+      closeModal(); toast('That payment did not go through. Please try again.', 'bad');
+      await ASK.load.packages().then(renderPassViews).catch(() => {});
+    } else {
+      closeModal(); toast('Payment is still processing. It will update shortly.', 'info');
+      await ASK.load.packages().then(renderPassViews).catch(() => {});
+    }
   });
 }
 
