@@ -19,6 +19,7 @@ const { nextId } = require('../models/ids');
 const packageService = require('./packageService');
 const { DOGI_PRICE, discountPct } = require('./registrationService');
 const { ageOn } = require('./accountService');
+const stripeService = require('./stripeService');
 const auditService = require('./auditService');
 
 const TZ = config.APP_TZ;
@@ -127,12 +128,31 @@ async function takePayment(user, { memberNo, item, method = 'Stripe' }) {
     }
     const id = await nextId(tx, 'payment', 'id', 'L-', 4), invoiceNo = await nextId(tx, 'payment', 'invoice_no', 'INV-', 7);
     const note = pct ? `${pct}% discount` : null;
+
+    /* Stripe path: the desk screen shows the Payment Element. The charge is recorded as
+       Processing; the webhook marks it Paid and then runs the post-payment effects
+       (renew membership for dues, mark the equipment order paid). A failed charge
+       releases the package and the equipment order. */
+    if (stripeService.isEnabled()) {
+      const intent = await stripeService.createIntent({
+        amountCents: Math.round(amount * 100), currency: 'sgd', description: `${p.name} (${invoiceNo})`,
+        metadata: { paymentId: id, invoiceNo, userId: st.user_id, kind: p.kind, memberNo, dues: item === 'dues' ? '1' : '0' }
+      });
+      await paymentModel.insertProcessing({ id, invoiceNo, userId: st.user_id, item: p.name, kind: p.kind, amount, method: 'Stripe', channel: 'desk', packageId: packId, at: now, intentId: intent.id }, tx);
+      if (p.dogi) { const eid = await nextId(tx, 'equipment_order', 'id', 'E-', 2); await equipmentModel.insert({ id: eid, userId: st.user_id, item: 'Dogi', size: null, paid: false, at: now }, tx); }
+      await auditService.record(tx, user, { action: 'payment.started', entityType: 'payment', entityId: id, summary: `Started a ${money(amount)} ${p.name} charge for ${st.full_name} (${memberNo})`,
+        details: { invoice: invoiceNo, memberNo, item: p.name, amount, method: 'Stripe', discountPct: pct } });
+      return { requiresPayment: true, clientSecret: intent.client_secret, publishableKey: stripeService.publishableKey(),
+        payment: ledgerShape(await paymentModel.getLedgerRow(id, TZ, tx)), basePrice: p.base, discountPct: pct };
+    }
+
+    /* Fallback mock (Stripe not configured): record Paid and run effects now. */
     await paymentModel.insert({ id, invoiceNo, userId: st.user_id, item: p.name, kind: p.kind, amount, method, status: 'Paid', channel: 'desk', packageId: packId, at: now, note }, tx);
     if (item === 'dues') await memberModel.renewMembership(st.user_id, clock.addMonths(st.membership_expiry && st.membership_expiry > today ? st.membership_expiry : today, 12), today, tx);
     if (p.dogi) { const eid = await nextId(tx, 'equipment_order', 'id', 'E-', 2); await equipmentModel.insert({ id: eid, userId: st.user_id, item: 'Dogi', size: null, paid: true, at: now }, tx); }
     await auditService.record(tx, user, { action: 'payment.collected', entityType: 'payment', entityId: id, summary: `Took ${money(amount)} for ${p.name} from ${st.full_name} (${memberNo})`,
       details: { invoice: invoiceNo, memberNo, item: p.name, amount, method, discountPct: pct } });
-    return { payment: ledgerShape(await paymentModel.getLedgerRow(id, TZ, tx)), basePrice: p.base, discountPct: pct };
+    return { requiresPayment: false, payment: ledgerShape(await paymentModel.getLedgerRow(id, TZ, tx)), basePrice: p.base, discountPct: pct };
   });
 }
 
@@ -144,6 +164,21 @@ async function collect(user, id) {
     const row = await paymentModel.getLedgerRow(id, TZ, tx, true);
     if (!row) throw notFound('That payment was not found.', 'PAYMENT_NOT_FOUND');
     if (row.status !== 'Outstanding') throw conflict('Only an outstanding payment can be collected.', 'NOT_OUTSTANDING');
+
+    /* Stripe path: move the outstanding row to Processing behind an intent and let the
+       desk screen take the payment. The webhook marks it Paid and renews dues. */
+    if (stripeService.isEnabled()) {
+      const intent = await stripeService.createIntent({
+        amountCents: Math.round(row.amount * 100), currency: 'sgd', description: `${row.item} (${row.invoice_no})`,
+        metadata: { paymentId: id, invoiceNo: row.invoice_no, userId: row.user_id, kind: row.kind, memberNo: row.member_no, dues: row.kind === 'Annual dues' ? '1' : '0' }
+      });
+      await paymentModel.startIntentOnOutstanding(id, intent.id, tx);
+      await auditService.record(tx, user, { action: 'payment.started', entityType: 'payment', entityId: id, summary: `Started collecting ${money(row.amount)} for ${row.item} from ${row.full_name} (${row.member_no})`,
+        details: { invoice: row.invoice_no, memberNo: row.member_no, item: row.item, amount: row.amount, method: 'Stripe', outstanding: true } });
+      return { requiresPayment: true, clientSecret: intent.client_secret, publishableKey: stripeService.publishableKey(), payment: ledgerShape(await paymentModel.getLedgerRow(id, TZ, tx)) };
+    }
+
+    /* Fallback mock: mark Paid and renew now. */
     await paymentModel.markPaid(id, 'Stripe', 'desk', now, tx);
     if (row.kind === 'Annual dues') {
       const st = await memberModel.findByMemberNo(row.member_no, today, tx);
@@ -151,7 +186,7 @@ async function collect(user, id) {
     }
     await auditService.record(tx, user, { action: 'payment.collected', entityType: 'payment', entityId: id, summary: `Collected ${money(row.amount)} for ${row.item} from ${row.full_name} (${row.member_no})`,
       details: { invoice: row.invoice_no, memberNo: row.member_no, item: row.item, amount: row.amount, method: 'Stripe', outstanding: true } });
-    return { payment: ledgerShape(await paymentModel.getLedgerRow(id, TZ, tx)) };
+    return { requiresPayment: false, payment: ledgerShape(await paymentModel.getLedgerRow(id, TZ, tx)) };
   });
 }
 
