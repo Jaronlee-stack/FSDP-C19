@@ -224,34 +224,37 @@ function openBuy(id) {
   });
 }
 
-/* Stripe checkout step: swap the modal to a Payment Element (card + PayNow), confirm,
-   then wait for the webhook to mark the payment Paid before refreshing. */
-async function payWithStripe(res, p) {
+/* Shared Stripe checkout step: swap the modal to a Payment Element (card + PayNow),
+   confirm, then wait for the webhook to settle the payment. Callers pass the amount
+   and what to do on each outcome. */
+async function stripeCheckout(res, { amount, onPaid, onNotPaid }) {
   const Stripe = await ASK.loadStripeJs();
-  openModal(`<h3 id="modalTitle">Pay ${money(p.amt)}</h3><p class="sub">Card or PayNow — this is Stripe test mode, use card 4242 4242 4242 4242.</p>
+  openModal(`<h3 id="modalTitle">Pay ${money(amount)}</h3><p class="sub">Card or PayNow — Stripe test mode, use card 4242 4242 4242 4242.</p>
     <div id="pay-el" style="margin:16px 0;min-height:40px"></div>
-    <div class="acts"><button class="sbtn dark arrow" id="payNow" type="button">Pay ${money(p.amt)}</button><button class="sbtn ghost" data-close type="button">Cancel</button></div>
+    <div class="acts"><button class="sbtn dark arrow" id="payNow" type="button">Pay ${money(amount)}</button><button class="sbtn ghost" data-close type="button">Cancel</button></div>
     <div id="payMsg" class="sub" style="margin-top:10px"></div>`);
   const stripe = Stripe(res.publishableKey);
   const elements = stripe.elements({ clientSecret: res.clientSecret, appearance: { theme: 'stripe' } });
   elements.create('payment').mount('#pay-el');
-  const msg = (t) => { const m = $('#payMsg'); if (m) m.textContent = t; };
+  const msg = t => { const m = $('#payMsg'); if (m) m.textContent = t; };
   $('#payNow').addEventListener('click', async () => {
     const btn = $('#payNow'); btn.disabled = true; msg('Processing…');
     const { error } = await stripe.confirmPayment({ elements, confirmParams: { return_url: location.href }, redirect: 'if_required' });
     if (error) { btn.disabled = false; msg(error.message || 'Payment failed.'); return; }
     msg('Confirming with the dojo…');
     const status = await ASK.waitForPayment(res.payment.id);
-    if (status === 'Paid') {
-      await ASK.load.packages(); renderPassViews();
-      closeModal(); toast(`${p.t} added. Receipt sent by email.`);
-    } else if (status === 'Failed') {
-      closeModal(); toast('That payment did not go through. Please try again.', 'bad');
-      await ASK.load.packages().then(renderPassViews).catch(() => {});
-    } else {
-      closeModal(); toast('Payment is still processing. It will update shortly.', 'info');
-      await ASK.load.packages().then(renderPassViews).catch(() => {});
-    }
+    if (status === 'Paid') { closeModal(); await onPaid(); }
+    else if (status === 'Failed') { closeModal(); toast('That payment did not go through. Please try again.', 'bad'); await onNotPaid(); }
+    else { closeModal(); toast('Payment is still processing. It will update shortly.', 'info'); await onNotPaid(); }
+  });
+}
+
+/* package buy uses the shared checkout */
+async function payWithStripe(res, p) {
+  await stripeCheckout(res, {
+    amount: p.amt,
+    onPaid: async () => { await ASK.load.packages(); renderPassViews(); toast(`${p.t} added. Receipt sent by email.`); },
+    onNotPaid: async () => { await ASK.load.packages().then(renderPassViews).catch(() => {}); }
   });
 }
 
@@ -467,7 +470,15 @@ function initGradingApp() {
     slideCommit($('#gaSlide'), async () => {
       try {
         /* the membership book photo is not uploaded yet: only its file name is sent */
-        await ASK.act.applyGrading({ sessionId: GRADE.sessionId, bookFile: f.name, method: 'Visa' });
+        const res = await ASK.act.applyGrading({ sessionId: GRADE.sessionId, bookFile: f.name, method: 'Stripe' });
+        if (res && res.requiresPayment) {
+          await stripeCheckout(res, {
+            amount: fee.total,
+            onPaid: async () => { await ASK.load.grading(); renderStuGrading(); toast('Grading application submitted. Confirmation sent by email.'); },
+            onNotPaid: async () => { await ASK.load.grading().then(renderStuGrading).catch(() => {}); }
+          });
+          return;
+        }
         await ASK.load.grading(); renderStuGrading();
         setTimeout(() => { closeModal(); toast('Grading application submitted. Confirmation sent by email.'); }, 500);
       } catch (e) { closeModal(); ASK.errToast(e); await ASK.load.grading().then(renderStuGrading).catch(() => {}); }
