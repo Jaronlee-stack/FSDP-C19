@@ -22,6 +22,14 @@ const markApproved = (id, userId, at, note, db) => query(
 
 /* a waiting application, locked for activation */
 const getForActivation = (id, db) => query(`SELECT * FROM registration_application WHERE id = $1 FOR UPDATE`, [id], db).then(r => r.rows[0] || null);
+
+/* ---------- Stripe pay-upfront on registration ---------- */
+const attachIntent = (id, intentId, db) => query(
+  `UPDATE registration_application SET stripe_payment_intent_id = $2, payment_status = 'processing' WHERE id = $1`, [id, intentId], db).then(r => r.rowCount > 0);
+const getByIntent = (intentId, db) => query(
+  `SELECT * FROM registration_application WHERE stripe_payment_intent_id = $1 FOR UPDATE`, [intentId], db).then(r => r.rows[0] || null);
+const setPaymentStatus = (id, status, db) => query(
+  `UPDATE registration_application SET payment_status = $2 WHERE id = $1`, [id, status], db).then(r => r.rowCount > 0);
 const listChecklist = (id, db) => query(
   `SELECT c.rule_id, c.done, r.enabled FROM application_checklist c JOIN auto_activation_rule r ON r.id = c.rule_id WHERE c.application_id = $1`, [id], db).then(r => r.rows);
 
@@ -43,4 +51,4 @@ const markStatus = (id, status, by, at, note, db) => query(
   `UPDATE registration_application SET status = $2::varchar, reviewed_by = $3, reviewed_at = $4, review_note = $5,
           password_hash = CASE WHEN $2::varchar IN ('Approved', 'Rejected') THEN NULL ELSE password_hash END WHERE id = $1`, [id, status, by, at, note], db);
 const openCount = db => query(`SELECT count(*)::int AS n FROM registration_application WHERE status IN ('Submitted', 'Under review', 'Needs info')`, [], db).then(r => r.rows[0].n);
-module.exports = { listRules, insert, insertChecklist, markApproved, getForActivation, listChecklist, listOpen, getDetail, checklistFor, setChecklist, markStatus, openCount, setRuleEnabled };
+module.exports = { listRules, insert, insertChecklist, markApproved, getForActivation, attachIntent, getByIntent, setPaymentStatus, listChecklist, listOpen, getDetail, checklistFor, setChecklist, markStatus, openCount, setRuleEnabled };
