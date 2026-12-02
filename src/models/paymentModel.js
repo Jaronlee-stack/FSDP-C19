@@ -22,7 +22,7 @@ const insertProcessing = (p, db) => query(
   [p.id, p.invoiceNo, p.userId, p.item, p.kind, p.amount, p.method, p.channel || 'online', p.packageId || null, p.at, p.intentId], db);
 
 const getByIntent = (intentId, db) => query(
-  `SELECT id, user_id, status, student_package_id, amount, invoice_no, item, method FROM payment WHERE stripe_payment_intent_id = $1`, [intentId], db).then(r => r.rows[0] || null);
+  `SELECT id, user_id, status, kind, channel, student_package_id, amount, invoice_no, item, method FROM payment WHERE stripe_payment_intent_id = $1`, [intentId], db).then(r => r.rows[0] || null);
 
 /* flip a Processing row to Paid when Stripe confirms. paid_at is set here (the table check ties Paid to paid_at). */
 const markPaidByIntent = (intentId, at, db) => query(
@@ -31,6 +31,13 @@ const markPaidByIntent = (intentId, at, db) => query(
 /* flip a Processing row to Failed when Stripe reports a failed charge */
 const markFailedByIntent = (intentId, note, db) => query(
   `UPDATE payment SET status = 'Failed', paid_at = NULL, note = $2 WHERE stripe_payment_intent_id = $1 AND status = 'Processing'`, [intentId, note || null], db).then(r => r.rowCount > 0);
+
+/* desk "collect": move an Outstanding row to Processing and attach the Stripe intent (no paid_at yet) */
+const startIntentOnOutstanding = (id, intentId, db) => query(
+  `UPDATE payment SET status = 'Processing', method = 'Stripe', channel = 'desk', stripe_payment_intent_id = $2 WHERE id = $1 AND status = 'Outstanding'`, [id, intentId], db).then(r => r.rowCount > 0);
+/* on a failed desk collect, put the row back to Outstanding so it can be tried again */
+const revertToOutstanding = (intentId, db) => query(
+  `UPDATE payment SET status = 'Outstanding', paid_at = NULL, stripe_payment_intent_id = NULL WHERE stripe_payment_intent_id = $1 AND status = 'Processing'`, [intentId], db).then(r => r.rowCount > 0);
 
 /* money the member still owes: outstanding or failed charges */
 const hasUnpaid = (userId, db) => query(
@@ -80,4 +87,4 @@ const markPaid = (id, method, channel, at, db) => query(
 const setStatus = (id, status, note, db) => query(
   `UPDATE payment SET status = $2, note = $3, paid_at = CASE WHEN $4::boolean THEN paid_at ELSE NULL END WHERE id = $1`, [id, status, note, status === 'Paid' || status === 'Refunded'], db);
 const setAmount = (id, amount, note, db) => query(`UPDATE payment SET amount = $2, note = $3 WHERE id = $1`, [id, amount, note], db);
-module.exports = { listForUser, getOwn, insertPaid, insertProcessing, getByIntent, markPaidByIntent, markFailedByIntent, hasUnpaid, listLedger, getLedgerRow, deskPaidOn, stats, insert, markPaid, setStatus, setAmount };
+module.exports = { listForUser, getOwn, insertPaid, insertProcessing, getByIntent, markPaidByIntent, markFailedByIntent, startIntentOnOutstanding, revertToOutstanding, hasUnpaid, listLedger, getLedgerRow, deskPaidOn, stats, insert, markPaid, setStatus, setAmount };

@@ -79,4 +79,23 @@ Object.assign(ASK.act, {
 });
 /* for the pages: turn one API row into the older field names */
 ASK.map = Object.assign(ASK.map || {}, { ledgerRow, refundRow, equipmentRow, guestRow });
+
+/* ---------- Stripe (test mode) helpers, shared with the desk payment modal ---------- */
+ASK.stripeJs = ASK.stripeJs || null;
+ASK.loadStripeJs = ASK.loadStripeJs || (() => (ASK.stripeJs = ASK.stripeJs || new Promise((resolve, reject) => {
+  if (window.Stripe) return resolve(window.Stripe);
+  const s = document.createElement('script');
+  s.src = 'https://js.stripe.com/v3/'; s.onload = () => resolve(window.Stripe); s.onerror = () => reject(new Error('Could not load Stripe.js'));
+  document.head.appendChild(s);
+})));
+/* poll /admin/payments/:id until it leaves Processing (the webhook flips it). Returns the final status. */
+ASK.waitForPayment = ASK.waitForPayment || (async (paymentId, tries = 20, gapMs = 1500) => {
+  for (let i = 0; i < tries; i++) {
+    const r = await ASK.get(P('/payments' + qs({ q: paymentId }))).catch(() => null);
+    const row = r && r.ledger && r.ledger.find(x => x.id === paymentId);
+    if (row && row.status && row.status !== 'Processing') return row.status;
+    await new Promise(res => setTimeout(res, gapMs));
+  }
+  return 'Processing';
+});
 })();
