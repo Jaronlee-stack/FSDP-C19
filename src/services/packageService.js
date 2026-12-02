@@ -100,22 +100,6 @@ async function buy(user, { packageId, method }) {
   });
 }
 
-/* Called by the Stripe webhook. Confirms or fails the payment behind an intent, out of band from the browser. */
-async function confirmByIntent(intentId, succeeded, note) {
-  return withTx(async tx => {
-    const row = await paymentModel.getByIntent(intentId, tx);
-    if (!row) return { matched: false };
-    if (row.status !== 'Processing') return { matched: true, alreadyFinal: row.status };
-    if (succeeded) {
-      await paymentModel.markPaidByIntent(intentId, clock.now(), tx);
-      return { matched: true, status: 'Paid', paymentId: row.id };
-    }
-    await paymentModel.markFailedByIntent(intentId, note || 'Payment failed at Stripe', tx);
-    if (row.student_package_id) await packageModel.retire(row.student_package_id, tx);   // a failed charge releases the package
-    return { matched: true, status: 'Failed', paymentId: row.id };
-  });
-}
-
 async function requestExtension(user, packId, { kind, days, documentRef }) {
   return withTx(async tx => {
     await studentModel.lock(user.id, tx);
@@ -144,4 +128,4 @@ async function withdrawExtension(user, id) {
   return { ok: true };
 }
 
-module.exports = { overview, buy, confirmByIntent, requestExtension, withdrawExtension, packShape, splitActive, mcShape, expiryFor };
+module.exports = { overview, buy, requestExtension, withdrawExtension, packShape, splitActive, mcShape, expiryFor };

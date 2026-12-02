@@ -4,7 +4,7 @@
    independent of whether the browser made it back. The route is mounted with a raw body
    parser (not express.json) so the signature can be verified. */
 const stripeService = require('../services/stripeService');
-const packageService = require('../services/packageService');
+const paymentConfirmService = require('../services/paymentConfirmService');
 
 async function handle(req, res) {
   if (!stripeService.isEnabled()) return res.status(503).json({ error: { code: 'STRIPE_OFF', message: 'Stripe is not configured.' } });
@@ -20,12 +20,12 @@ async function handle(req, res) {
 
   try {
     if (event.type === 'payment_intent.succeeded') {
-      const r = await packageService.confirmByIntent(event.data.object.id, true);
+      const r = await paymentConfirmService.confirmByIntent(event.data.object.id, true);
       console.log('[stripe] payment_intent.succeeded ->', JSON.stringify(r));
     } else if (event.type === 'payment_intent.payment_failed') {
       const pi = event.data.object;
       const note = (pi.last_payment_error && pi.last_payment_error.message) || 'Payment failed';
-      const r = await packageService.confirmByIntent(pi.id, false, note);
+      const r = await paymentConfirmService.confirmByIntent(pi.id, false, note);
       console.log('[stripe] payment_intent.payment_failed ->', JSON.stringify(r));
     }
     // other event types are acknowledged and ignored
