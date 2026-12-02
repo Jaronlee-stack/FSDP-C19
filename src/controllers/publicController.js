@@ -12,5 +12,6 @@ module.exports = {
   packages: ref(r => ({ packages: r.packages, policies: r.policies })),
   sessions: asyncHandler(async (req, res) => res.json({ date: req.valid.query.date, sessions: await trialService.sessionsOn(req.valid.query.date) })),
   trialBooking: asyncHandler(async (req, res) => res.status(201).json(await trialService.book(req.valid.body))),
-  register: asyncHandler(async (req, res) => res.status(201).json(await registrationService.register(req.valid.body)))
+  register: asyncHandler(async (req, res) => res.status(201).json(await registrationService.register(req.valid.body))),
+  registrationStatus: asyncHandler(async (req, res) => res.json(await registrationService.publicStatus(req.valid.params.id)))
 };

@@ -5,6 +5,7 @@
    parser (not express.json) so the signature can be verified. */
 const stripeService = require('../services/stripeService');
 const paymentConfirmService = require('../services/paymentConfirmService');
+const registrationService = require('../services/registrationService');
 
 async function handle(req, res) {
   if (!stripeService.isEnabled()) return res.status(503).json({ error: { code: 'STRIPE_OFF', message: 'Stripe is not configured.' } });
@@ -19,14 +20,15 @@ async function handle(req, res) {
   if (!verified) console.warn('[stripe] webhook processed WITHOUT signature verification (set STRIPE_WEBHOOK_SECRET).');
 
   try {
-    if (event.type === 'payment_intent.succeeded') {
-      const r = await paymentConfirmService.confirmByIntent(event.data.object.id, true);
-      console.log('[stripe] payment_intent.succeeded ->', JSON.stringify(r));
-    } else if (event.type === 'payment_intent.payment_failed') {
+    if (event.type === 'payment_intent.succeeded' || event.type === 'payment_intent.payment_failed') {
       const pi = event.data.object;
-      const note = (pi.last_payment_error && pi.last_payment_error.message) || 'Payment failed';
-      const r = await paymentConfirmService.confirmByIntent(pi.id, false, note);
-      console.log('[stripe] payment_intent.payment_failed ->', JSON.stringify(r));
+      const ok = event.type === 'payment_intent.succeeded';
+      const note = ok ? null : ((pi.last_payment_error && pi.last_payment_error.message) || 'Payment failed');
+      /* registration is anonymous pay-upfront: its intent is tracked on the application, not a payment row */
+      const r = (pi.metadata && pi.metadata.kind === 'Registration')
+        ? await registrationService.activateByIntent(pi.id, ok)
+        : await paymentConfirmService.confirmByIntent(pi.id, ok, note);
+      console.log(`[stripe] ${event.type} ->`, JSON.stringify(r));
     }
     // other event types are acknowledged and ignored
   } catch (e) {
