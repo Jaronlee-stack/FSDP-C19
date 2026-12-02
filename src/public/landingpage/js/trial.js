@@ -177,6 +177,15 @@ async function completePass() {
       date: isoDate(dt), ...(p.need === 'time' ? { time: pick } : { lessonId: pick }), waiverSigner: signer
     });
     ref = out.reference;
+
+    /* Stripe pay-upfront: charge now; the pass is created by the webhook once paid. */
+    if (out.requiresPayment) {
+      const res = await ASK.publicStripeCheckout({
+        clientSecret: out.clientSecret, publishableKey: out.publishableKey, amountLabel: money(p.amt), reference: ref, wait: ASK.waitForTrial
+      });
+      if (!res) { $('#passSlide').reset(); toast('Booking not paid. Nothing was charged.', 'info'); return; }
+      if (res.status === 'pending') { $('#passSlide').reset(); toast('Payment is processing. Your booking will confirm shortly.', 'info'); return; }
+    }
   } catch (e) {
     ASK.errToast(e);
     $('#passSlide').reset();
