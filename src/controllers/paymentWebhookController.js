@@ -6,6 +6,7 @@
 const stripeService = require('../services/stripeService');
 const paymentConfirmService = require('../services/paymentConfirmService');
 const registrationService = require('../services/registrationService');
+const trialService = require('../services/trialService');
 
 async function handle(req, res) {
   if (!stripeService.isEnabled()) return res.status(503).json({ error: { code: 'STRIPE_OFF', message: 'Stripe is not configured.' } });
@@ -24,10 +25,12 @@ async function handle(req, res) {
       const pi = event.data.object;
       const ok = event.type === 'payment_intent.succeeded';
       const note = ok ? null : ((pi.last_payment_error && pi.last_payment_error.message) || 'Payment failed');
-      /* registration is anonymous pay-upfront: its intent is tracked on the application, not a payment row */
-      const r = (pi.metadata && pi.metadata.kind === 'Registration')
-        ? await registrationService.activateByIntent(pi.id, ok)
-        : await paymentConfirmService.confirmByIntent(pi.id, ok, note);
+      /* anonymous pay-upfront flows (registration, trial) are tracked outside the payment table */
+      const kind = pi.metadata && pi.metadata.kind;
+      let r;
+      if (kind === 'Registration') r = await registrationService.activateByIntent(pi.id, ok);
+      else if (kind === 'Trial') r = await trialService.completeByIntent(pi.id, ok);
+      else r = await paymentConfirmService.confirmByIntent(pi.id, ok, note);
       console.log(`[stripe] ${event.type} ->`, JSON.stringify(r));
     }
     // other event types are acknowledged and ignored

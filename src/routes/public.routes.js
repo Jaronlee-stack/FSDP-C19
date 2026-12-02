@@ -13,4 +13,5 @@ router.get('/sessions', validate({ query: v.sessionsQuery }), ctrl.sessions);
 router.post('/trial-bookings', publicWriteLimiter, validate({ body: v.trialBooking }), ctrl.trialBooking);
 router.post('/registrations', publicWriteLimiter, validate({ body: v.registration }), ctrl.register);
 router.get('/registrations/:id/status', validate({ params: v.idParam }), ctrl.registrationStatus);
+router.get('/trial-bookings/:id/status', validate({ params: v.idParam }), ctrl.trialStatus);
 module.exports = router;
