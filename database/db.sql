@@ -97,14 +97,7 @@ DROP TABLE IF EXISTS dojo CASCADE;
 -- 1. REFERENCE DATA
 -- =====================================================================
 CREATE TABLE dojo (
-    id VARCHAR(255) PRIMARY KEY,                 -- 'hq', 'bedok', ...
-    name VARCHAR(255) NOT NULL UNIQUE,
-    short_name VARCHAR(255) NOT NULL,
-    code VARCHAR(50) NOT NULL UNIQUE,
-    region VARCHAR(50) NOT NULL CHECK (region IN ('Central', 'East', 'North East', 'West', 'North')),
-    address VARCHAR(500) NOT NULL,
-    status VARCHAR(50) NOT NULL DEFAULT 'Open' CHECK (status IN ('Open', 'Temporarily closed')),
-    qr_token VARCHAR(255) UNIQUE                 -- payload printed in this dojo's attendance QR code
+    ``                 -- payload printed in this dojo's attendance QR code
 );
 COMMENT ON COLUMN dojo.qr_token IS 'Each location has its own QR code; a student scans it to check in (check_in table). Mock value for now.';
 
