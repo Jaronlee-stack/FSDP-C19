@@ -10,6 +10,7 @@ const memberModel = require('../models/memberModel');
 const closureModel = require('../models/closureModel');
 const closureService = require('./closureService');
 const auditService = require('./auditService');
+const enrolmentModel = require('../models/enrolmentModel');
 const { nextId } = require('../models/ids');
 
 const WEEKS_AHEAD = 12;
@@ -64,12 +65,13 @@ async function prepare(tx, body, selfId) {
   return t;
 }
 
-/* the dated lessons for the next 12 weeks. A lesson on a closed day is created as Cancelled and belongs to that closure. */
+/* the dated lessons for the next 12 weeks. A lesson on a closed day is created as Cancelled and belongs to that closure.
+   At an external venue, everyone on the class's weekly roster is booked into the new lessons. */
 async function generate(tx, id, t) {
   const today = clock.today(), nowHm = clock.hhmm(), last = clock.addDays(today, WEEKS_AHEAD * 7 - 1);
   const closures = await templateModel.closuresCovering(t.dojoId, today, last, tx);
   const matLetter = (/([A-Za-z0-9])$/.exec(t.mat) || [])[1] || 'A';
-  let made = 0;
+  const made = [];
   for (let day = today; day <= last; day = clock.addDays(day, 1)) {
     if (weekdayOf(day) !== t.weekday) continue;
     if (day === today && t.start <= nowHm) continue;   // a class that has already begun today is not created
@@ -78,9 +80,10 @@ async function generate(tx, id, t) {
     if (await templateModel.insertLesson({
       lessonId, templateId: id, dojoId: t.dojoId, date: day, start: t.start, end: t.end, mat: t.mat, type: t.type, instructorId: t.instructorId, capacity: t.capacity,
       status: closure ? 'Cancelled' : 'Scheduled', closureId: closure ? closure.id : null
-    }, tx)) made += 1;
+    }, tx)) made.push(lessonId);
   }
-  return made;
+  if (t.dojoId !== 'hq') await enrolmentModel.addRosterBookingsForLessons(id, made, clock.now(), tx);
+  return made.length;
 }
 
 async function create(user, body) {

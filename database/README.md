@@ -6,11 +6,11 @@ Schema and fake seed data for the Aikido Shinju-Kai management system. Derived f
 
 ```bash
 createdb ask_dojo
-psql -d ask_dojo -f database/db.sql     # schema (drops and recreates its own tables, so it can be re-run)
+psql -d ask_dojo -f database/database_schema.sql   # full schema with every migration (drops and recreates its own tables)
 psql -d ask_dojo -f database/seed.sql   # demo data, one transaction
 ```
 
-`db.sql` only drops the tables it owns. Run it on a dedicated database. Re-running it empties those tables, so run `seed.sql` again afterwards.
+`database_schema.sql` only drops the tables it owns. Run it on a dedicated database. Re-running it empties those tables, so run `seed.sql` again afterwards.
 
 ## Seed rules
 
@@ -44,7 +44,7 @@ psql -d ask_dojo -f database/seed.sql   # demo data, one transaction
 ## Decisions
 
 - **Grading is separate from classes.** It has its own tables. `grading_session.dojo_id` defaults to `hq` and a CHECK (`grading_only_at_hq`) plus the FK force the ASK HQ Dojo. Grading closes the HQ timetable: `seed.sql` derives one `class_closure` row (`CL-<grading id>`) from every `grading_session` that overlaps an HQ weekly class, so no HQ `class_session` exists on a grading slot. No examiner has a normal class at the same time. The view `v_grading_conflict` lists any violation (examiner class at the grading time, HQ weekly class without a closure, HQ dated class inside the slot) and must return 0 rows. A view plus verification tests is used instead of a trigger.
-- **Online booking is HQ only.** CHECK `online_bookable_hq_only` on `class_template` (`dojo_id = 'hq' OR NOT online_bookable`). Non-HQ classes have no bookings or attendance.
+- **Online booking is HQ only.** CHECK `online_bookable_hq_only` on `class_template` (`dojo_id = 'hq' OR NOT online_bookable`). Non-HQ classes are not booked lesson by lesson: a student joins the weekly roster (`class_enrollment`), which books them into every Scheduled session (`booked_via = 'roster'`).
 - **Weekly rule vs dated class.** `class_template` is the weekly timetable. `class_session` is one dated occurrence (`lesson_id` such as `LS-20261109-1900-HQ-A`). Bookings and attendance are one row per student per lesson in `class_attendance` (status Booked, Attended, No-Show, Cancelled). The old `class_booking` table is replaced by `class_session`.
 - **One staff table.** `staff_profile` (`admin_type` = `business` or `frontdesk`) replaces `admin_profile` and `frontdesk_profile`, which had identical columns. In the UI `business` is "Business Admin" and `frontdesk` is "Front desk". Instructors stay in `instructor_profile`.
 - **Role guard.** Each profile table has a constant `role` column and a composite FK `(user_id, role)` to `users(id, role)`. A student profile cannot be attached to an instructor user.
@@ -92,7 +92,7 @@ Added when the Express API was built. All are additive; no column was renamed or
 | Change | Why |
 |---|---|
 | `class_waitlist (lesson_id, user_id, created_at)` | The desk roster has a waitlist for full classes. |
-| `class_attendance.booked_via` (`online`, `desk`, `walk-in`, `waitlist`; default `online`) | The roster shows how each place was booked. |
+| `class_attendance.booked_via` (`online`, `desk`, `walk-in`, `waitlist`, `roster`, `make-up`; default `online`) | The roster shows how each place was booked. |
 | `grading_candidate.result` also allows `Retake` | The instructor rubric has Pass, Retake and Fail. A Retake keeps `promotion_status = 'n/a'`. |
 | `guest_pass.pass_type` also allows `single`, `month`, `private`; new `guest_pass.amount_paid` | The trial page sells these passes. Guests have no `student_profile`, so there is no `payment` row; the price is kept on the pass. |
 | `class_feedback_prompt (lesson_id, user_id, state, created_at)` | Remembers that a student answered or skipped the rating pop-up. `class_feedback` itself stays anonymous (no student column). |
@@ -101,6 +101,8 @@ Added when the Express API was built. All are additive; no column was renamed or
 | `followup.kind` also allows `newcomer` | The Follow-ups page has a "Newcomers not returned" list. |
 | `class_session.closure_id` (nullable, FK to `class_closure`, `ON DELETE SET NULL`) | A closure cancels the lessons in its range. Deleting the closure reopens exactly the lessons it cancelled; a single cancelled class has no closure and stays cancelled. |
 | `import_issue.matched_user_id` (nullable, FK to `student_profile`) | The member an import row was matched to when a Business Admin fixed it. |
+| `import_issue.template_id` (nullable, FK to `class_template`) | The weekly class a venue roster CSV row asked for; fixing the row enrols the member into it. |
+| `class_enrollment (user_id, template_id, enrolled_at)` | The fixed weekly roster of a class at an external venue. |
 | `instructor_profile.status` (`active` / `inactive`, default `active`) | The Staff page can deactivate an instructor account, like office staff. |
 | `policy_setting.value_text` is `TEXT` (was `VARCHAR(255)`) | The Insights "interventions" list is kept as one JSON value under the key `interventions` (there is no table for it). |
 

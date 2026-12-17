@@ -496,22 +496,7 @@ function openCurriculum() {
 document.addEventListener('click', e => { if (e.target.closest('[data-curriculum]')) openCurriculum(); });
 
 /* ---------- check-in: the QR code or NFC tag at the dojo opens checkin.html?qr=<code> (see runCheckIn at the end of this file) ---------- */
-/* the fallback for a phone that cannot scan: type the code printed under the QR code */
-function openCheckIn() {
-  openModal(`<h3 id="modalTitle">Check in</h3><p class="sub">Scan the QR code or tap the NFC tag at your dojo. If your phone can't scan, type the code printed under the QR code.</p>
-    <form id="ciForm" novalidate>
-      <div class="fld"><label for="ciCode">Code</label><input id="ciCode" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ASK-QR-HQ-7F3A"><span class="err">Enter the code from the poster.</span></div>
-      <div class="acts"><button type="submit" class="sbtn dark">${icon('scan')}Check in</button></div>
-    </form>`);
-  $('#ciForm').addEventListener('submit', e => {
-    e.preventDefault();
-    const code = $('#ciCode').value.trim();
-    fldOf($('#ciCode')).classList.toggle('invalid', !code);
-    if (code) location.href = url('student_portal/checkin.html') + '?qr=' + encodeURIComponent(code);
-  });
-}
-
-/* check in = open the camera and scan the QR code the instructor is showing */
+/* check in = open the camera and scan the dojo's QR code */
 const openScanner = () => { location.href = url('student_portal/scan.html'); };
 
 /* =====================================================================
@@ -963,6 +948,25 @@ function renderFeedback() {
   }).join('') : `<div class="empty-mini">${icon('award')}<p><b>No feedback yet</b><span>After your first grading, your examiner's notes on what went well and what to work on next will appear here.</span></p></div>`;
 }
 
+/* ---------- weekly classes at the home venue (Book page) ---------- */
+async function loadVenueClasses() {
+  const box = $('#venueBox'); if (!box) return;
+  const r = await ASK.load.venueClasses();
+  if (!r.venue) { box.hidden = true; return; }
+  const row = c => {
+    const action = c.mine
+      ? `<button class="sbtn" type="button" data-leave="${esc(c.templateId)}" data-code="${esc(c.type)} ${esc(c.day)}">Leave</button>`
+      : c.whyNot ? `<span class="sub">${esc(c.whyNot)}</span>`
+      : !r.active ? '<span class="sub">Membership not active</span>'
+      : c.left > 0 ? `<button class="sbtn dark" type="button" data-enrol="${esc(c.templateId)}">Sign up</button>` : '<span class="sub">Full</span>';
+    return `<div class="row"><div class="grow"><div class="t">${esc(c.type)} · ${esc(c.day)} ${esc(c.time)}–${esc(c.end)}${c.mine ? ' · <b>On your roster</b>' : ''}</div>
+      <div class="d">${c.instructor ? esc(c.instructor) + ' · ' : ''}${esc(c.left)} of ${esc(c.cap)} places left</div></div>${action}</div>`;
+  };
+  box.innerHTML = `<div class="card-h"><h3>Your weekly classes at ${esc(r.venue.name)}</h3><span class="sub">Sign up once and you are booked into every session. Scan the venue's QR code when you arrive.</span></div>
+    <div class="rows">${r.classes.map(row).join('') || '<p class="sub">This venue has no weekly classes yet.</p>'}</div>`;
+  box.hidden = false;
+}
+
 /* ---------- pages ---------- */
 runPage({
   home: stuPage(() => {
@@ -986,11 +990,23 @@ runPage({
     };
     $('#wkPrev').addEventListener('click', () => go(-1));
     $('#wkNext').addEventListener('click', () => go(1));
-    $('.page').addEventListener('click', e => {
+    $('.page').addEventListener('click', async e => {
+      const en = e.target.closest('[data-enrol]');
+      if (en) {
+        en.disabled = true;
+        try { const r = await ASK.act.enrol(en.dataset.enrol); toast(`You're on the roster: booked into ${r.sessions} upcoming ${r.sessions === 1 ? 'session' : 'sessions'}.`); } catch (er) { ASK.errToast(er); }
+        await loadVenueClasses().catch(ASK.errToast); return;
+      }
+      const lv = e.target.closest('[data-leave]');
+      if (lv) {
+        lv.disabled = true;
+        try { await ASK.act.leaveClass(lv.dataset.leave); toast(`You left ${lv.dataset.code}. Your upcoming sessions are cancelled.`, 'info'); } catch (er) { ASK.errToast(er); }
+        await loadVenueClasses().catch(ASK.errToast); return;
+      }
       const d = e.target.closest('[data-ag]'); if (d) { stu.agDay = +d.dataset.ag; renderBook(); return; }
       const b = e.target.closest('[data-i]'); if (b) openBooking(b.dataset.i);
     });
-    await loadWeek();
+    await Promise.all([loadWeek(), loadVenueClasses().catch(ASK.errToast)]);
     renderBook();
   }),
   packages: stuPage(async () => {
@@ -1115,7 +1131,7 @@ if (ALLOWED && !GATED) {
   stuReady.then(() => { renderPassViews(); syncNotifDot(); if (PAGE !== 'scan') setTimeout(promptRating, 1200); }).catch(() => {});
 }
 
-/* ---------- the camera scanner on scan.html (the Scan tab): reads the instructor's QR code, then opens checkin.html?qr=<code> ---------- */
+/* ---------- the camera scanner on scan.html (the Scan tab): reads the dojo's check-in QR code, then opens checkin.html?qr=<code> ---------- */
 function goCheckIn(code) { location.href = url('student_portal/checkin.html') + '?qr=' + encodeURIComponent(code); }
 
 function startScanner() {
@@ -1134,12 +1150,12 @@ function startScanner() {
   };
   const hideMsg = () => { $('#scanMid').hidden = false; $('#scanMsg').hidden = true; };
 
-  // something was read: is it one of our session codes?
+  // something was read: is it one of our dojo codes? (the server decides the rest)
   const found = text => {
     if (done) return;
     const code = codeFromScan(text);
-    if (!findSession(code)) {
-      if (Date.now() - lastBad > 2500) { lastBad = Date.now(); toast("That QR code isn't a Shinju-Kai class. Scan the one your instructor is showing.", 'bad'); }
+    if (!isDojoCode(code)) {
+      if (Date.now() - lastBad > 2500) { lastBad = Date.now(); toast("That QR code isn't a Shinju-Kai check-in. Scan the one at your dojo.", 'bad'); }
       return;
     }
     done = true;
@@ -1172,8 +1188,8 @@ function startScanner() {
     hideMsg(); done = false; frame.classList.remove('ok');
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       showMsg('Camera not available', window.isSecureContext
-        ? "This browser can't open the camera. Enter the session code shown under the QR instead."
-        : 'The camera only works on a secure (https://) link. Open the portal over https, or enter the session code shown under the QR instead.', false);
+        ? "This browser can't open the camera. Enter the dojo code printed under the QR instead."
+        : 'The camera only works on a secure (https://) link. Open the portal over https, or enter the dojo code printed under the QR instead.', false);
       return;
     }
     hint.textContent = 'Starting camera…';
@@ -1183,12 +1199,12 @@ function startScanner() {
       const denied = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError');
       showMsg(denied ? 'Allow camera access' : 'No camera found', denied
         ? 'Camera access was blocked. Allow the camera for this site in your browser settings, then tap Try again.'
-        : "We couldn't open a camera on this device. Enter the session code shown under the QR instead.", true);
+        : "We couldn't open a camera on this device. Enter the dojo code printed under the QR instead.", true);
       return;
     }
     video.srcObject = stream;
     try { await video.play(); } catch (_) {}
-    hint.textContent = 'Point your camera at the QR code your instructor is showing';
+    hint.textContent = 'Point your camera at the check-in QR code at your dojo';
     const track = stream.getVideoTracks()[0], caps = track && track.getCapabilities ? track.getCapabilities() : {};
     torchBtn.hidden = !caps.torch; torch = false; torchBtn.setAttribute('aria-pressed', 'false');
     cancelAnimationFrame(raf); raf = requestAnimationFrame(tick);
@@ -1207,16 +1223,16 @@ function startScanner() {
 
   // no camera to hand: type the code printed under the QR
   $('#scanManual').addEventListener('click', () => {
-    openModal(`<h3 id="modalTitle">Enter session code</h3><p class="sub">It's printed under the QR code your instructor is showing.</p>
+    openModal(`<h3 id="modalTitle">Enter the dojo code</h3><p class="sub">It's printed under the check-in QR code at your dojo.</p>
       <form id="codeForm" style="display:grid;gap:14px;margin-top:18px" novalidate>
-        <div class="fld"><label for="sessCode">Session code</label><input id="sessCode" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="e.g. HQ-MON7-5958" autofocus><span class="err">We couldn't find that code. Check it with your instructor.</span></div>
+        <div class="fld"><label for="sessCode">Dojo code</label><input id="sessCode" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="e.g. ASK-QR-HQ-7F3A" autofocus><span class="err">That doesn't look like a dojo code. It starts with ASK-QR-.</span></div>
         <button class="sbtn dark" type="submit" style="justify-self:start">${icon('check')}Check in</button>
       </form>`);
     $('#sessCode').addEventListener('input', e => { e.target.value = e.target.value.toUpperCase(); fldOf(e.target).classList.remove('invalid'); });
     $('#codeForm').addEventListener('submit', e => {
       e.preventDefault();
       const code = codeFromScan($('#sessCode').value);
-      if (!findSession(code)) { fldOf($('#sessCode')).classList.add('invalid'); return; }
+      if (!isDojoCode(code)) { fldOf($('#sessCode')).classList.add('invalid'); return; }
       done = true; closeModal(); stop(); goCheckIn(code);
     });
   });
@@ -1233,6 +1249,3 @@ function startScanner() {
       .catch(() => {}).finally(go);
   } else go();
 }
-
-/* the confirmation page, opened by a scan (?s=<session code>).
-   Without a valid code there's nothing to confirm, so it goes back to the scanner. */

@@ -15,6 +15,8 @@ const PROFILE_SQL = `
 
 const getProfile = (userId, db) => query(`${PROFILE_SQL} WHERE sp.user_id = $1`, [userId], db).then(r => r.rows[0] || null);
 const findByMemberNo = (memberNo, db) => query(`${PROFILE_SQL} WHERE upper(sp.member_no) = upper($1)`, [memberNo], db).then(r => r.rows[0] || null);
+/* several students by member number at once (venue roster CSV); numbers are matched case-insensitively */
+const findManyByMemberNos = (memberNos, db) => query(`${PROFILE_SQL} WHERE upper(sp.member_no) = ANY($1::text[])`, [memberNos.map(m => String(m).toUpperCase())], db).then(r => r.rows);
 /* serialises the writes of one student (bookings, packages, grading) */
 const lock = (userId, db) => query(`SELECT user_id FROM student_profile WHERE user_id = $1 FOR UPDATE`, [userId], db).then(r => r.rows[0] || null);
 
@@ -60,4 +62,4 @@ const addHours = (userId, hours, weapon, db) => query(
 const hoursOf = (userId, db) => query(
   `SELECT total_accumulated_hours, accumulated_hours, weapon_hours FROM student_profile WHERE user_id = $1`, [userId], db).then(r => r.rows[0] || null);
 const setLastGradingDate = (userId, day, db) => query(`UPDATE student_profile SET last_grading_date = $2 WHERE user_id = $1`, [userId, day], db);
-module.exports = { getProfile, findByMemberNo, lock, nextRank, updateProfile, memberNoTaken, insertStudent, insertMembership, addHours, hoursOf, setLastGradingDate, promote };
+module.exports = { getProfile, findByMemberNo, findManyByMemberNos, lock, nextRank, updateProfile, memberNoTaken, insertStudent, insertMembership, addHours, hoursOf, setLastGradingDate, promote };

@@ -48,17 +48,3 @@ function remarksForStudent(name) {
   return DB.remarks.filter(r => r.student === name || (r.kind === 'class' && !r.student && keys.has(r.key))).sort((a, b) => new Date(b.at) - new Date(a.at));
 }
 
-/* The check-in mock (student_portal/checkin.html and the scan sheet): the outcome of a scan for the signed-in student, in memory only.
-   The check-in feature is not built on the server yet, so nothing is sent or stored. */
-function recordMyAttendance(rec) {
-  const key = `${isoDate(rec.date)}|${rec.time}`;
-  const i = ATTENDANCE.findIndex(a => `${isoDate(a.date)}|${a.time}` === key);
-  const already = i > -1 && ATTENDANCE[i].status === 'present';
-  if (i > -1) ATTENDANCE.splice(i, 1);
-  ATTENDANCE.unshift(rec);
-  const b = BOOKINGS.findIndex(x => x.key === key); if (b > -1) BOOKINGS.splice(b, 1);   // the booking is now history
-  if (rec.status === 'present' && !already) {
-    if (GRADE && typeof GRADE.sessions === 'number') GRADE.sessions++;
-    DB.levelUps.push({ kind: 'session', date: rec.date, type: rec.type });
-  }
-}

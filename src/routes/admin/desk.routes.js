@@ -11,6 +11,11 @@ router.get('/summary', ctrl.summary);
 router.get('/today', ctrl.today);
 router.get('/rosters', validate({ query: v.rosterQuery }), ctrl.rosters);
 router.get('/rosters/:lessonId', validate({ params: v.lessonParam }), ctrl.roster);
+/* weekly class rosters at external venues (front desk and Business Admin) */
+router.get('/venues/:dojoId/classes', validate({ params: v.venueParam }), ctrl.venueClasses);
+router.get('/venue-classes/:templateId/roster', validate({ params: v.venueClassParam }), ctrl.venueRoster);
+router.post('/venue-classes/:templateId/roster', validate({ params: v.venueClassParam, body: v.venueRosterAdd }), ctrl.venueRosterAdd);
+router.delete('/venue-classes/:templateId/roster/:userId', validate({ params: v.venueClassUserParam }), ctrl.venueRosterRemove);
 router.post('/rosters/:lessonId/bookings', validate({ params: v.lessonParam, body: v.book }), ctrl.book);
 router.delete('/rosters/:lessonId/bookings/:userId', validate({ params: v.lessonUserParam, body: v.cancelBooking }), ctrl.cancelBooking);
 router.post('/rosters/:lessonId/walk-ins', validate({ params: v.lessonParam, body: v.walkIn }), ctrl.walkIn);

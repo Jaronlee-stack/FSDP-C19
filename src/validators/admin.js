@@ -112,8 +112,13 @@ const reportsQuery = z.strictObject({ from: day.optional(), to: day.optional(), 
 const reportParam = z.strictObject({ kind: z.enum(['attendance', 'progression', 'payments', 'followups']) });
 const reportCsvQuery = z.strictObject({ from: day.optional(), to: day.optional(), centre: id.optional() });
 const venueParam = z.strictObject({ dojoId: id });
-const venueMappingBody = z.strictObject({ memberNoColumn: text(100), nameColumn: text(100), classColumn: text(100) });
-const rosterImportBody = z.strictObject({ fileName: text(200), data: z.string().min(1).max(200000) });
+/* venue roster CSV: data is the file's text (the JSON body limit is 100 KB) */
+const rosterCsv = z.string().min(1, 'The file is empty.').max(90000, 'That file is too large. Split the roster into smaller files.').refine(noNul, 'Invalid characters.');
+const rosterCsvPreview = z.strictObject({ fileName: text(200), data: rosterCsv });
+const rosterCsvApply = z.strictObject({ fileName: text(200), data: rosterCsv, baseHash: z.string().regex(/^[0-9a-f]{32}$/, 'Preview the file first.') });
+const venueClassParam = z.strictObject({ templateId: id });
+const venueClassUserParam = z.strictObject({ templateId: id, userId: id });
+const venueRosterAdd = z.strictObject({ memberNo: text(50) });
 const interventionBody = z.strictObject({ name: text(80), slot: text(40), before: whole(0, 9999), after: whole(0, 9999), decision: z.enum(['continue', 'adjust', 'stop']) });
 const interventionPatch = z.strictObject({ decision: z.enum(['continue', 'adjust', 'stop']) });
 const policiesQuery = z.strictObject({ declineDays: num(1, 90).optional() });
@@ -157,7 +162,7 @@ const auditExportQuery = z.strictObject({
 }).refine(o => !o.from || !o.to || o.from <= o.to, 'The start date must not be after the end date.');
 module.exports = {
   auditQuery, auditExportQuery,
-  overviewQuery, insightsQuery, revenueQuery, reportsQuery, reportParam, reportCsvQuery, venueParam, venueMappingBody, rosterImportBody, interventionBody, interventionPatch, policiesQuery, policiesPatch, packagePatch, rulePatch,
+  overviewQuery, insightsQuery, revenueQuery, reportsQuery, reportParam, reportCsvQuery, venueParam, rosterCsvPreview, rosterCsvApply, venueClassParam, venueClassUserParam, venueRosterAdd, interventionBody, interventionPatch, policiesQuery, policiesPatch, packagePatch, rulePatch,
   templateBody, templatePatch, staffCreate, staffPatch, timetableQuery, timetableBody, closureBody, closurePreviewQuery, classCancel, importsQuery, importDecision,
   gradingAppDecision, promotionParam, promotionBody, audienceQuery,
   lessonParam, lessonUserParam, rosterQuery, book, cancelBooking, walkIn, waitlist, attendance, submit,

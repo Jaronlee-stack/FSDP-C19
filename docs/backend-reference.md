@@ -192,7 +192,7 @@ Requests flow `route -> middleware (auth, role, validate) -> controller -> servi
 
 ## Deferred (not built yet)
 
-QR / location check-in (the student check-in page and scanner are an in-memory mock), a real payment gateway (payments are recorded in the database
-and "paid" is set by the server), email and SMS sending (notifications are written to the sent log), the spreadsheet import pipeline, file uploads
+a real payment gateway (payments are recorded in the database
+and "paid" is set by the server), email and SMS sending (notifications are written to the sent log), file uploads
 (only the file name is kept), real-time updates, student photos, Google sign-in, and a self-service "forgot password" reset (the link is a mock;
 a Business Admin can reset a password). The audit log and change password were added in round 2 (see above).

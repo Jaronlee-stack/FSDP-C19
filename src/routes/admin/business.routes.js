@@ -14,9 +14,9 @@ router.patch('/insights/interventions/:id', ba, validate({ params: v.idParam, bo
 router.get('/revenue', ba, validate({ query: v.revenueQuery }), ctrl.revenue);
 router.get('/reports', ba, validate({ query: v.reportsQuery }), ctrl.reports);
 router.get('/venues/attendance.csv', ba, validate({ query: v.reportCsvQuery }), ctrl.venueCsv);
-router.get('/venues/:dojoId/import-mapping', ba, validate({ params: v.venueParam }), ctrl.venueMapping);
-router.put('/venues/:dojoId/import-mapping', ba, validate({ params: v.venueParam, body: v.venueMappingBody }), ctrl.saveVenueMapping);
-router.post('/venues/:dojoId/roster-import', ba, validate({ params: v.venueParam, body: v.rosterImportBody }), ctrl.importVenueRoster);
+router.get('/venues/:dojoId/roster.csv', ba, validate({ params: v.venueParam }), ctrl.rosterCsv);
+router.post('/venues/:dojoId/roster-csv/preview', ba, validate({ params: v.venueParam, body: v.rosterCsvPreview }), ctrl.rosterCsvPreview);
+router.post('/venues/:dojoId/roster-csv', ba, validate({ params: v.venueParam, body: v.rosterCsvApply }), ctrl.rosterCsvApply);
 router.get('/reports/:kind.csv', ba, validate({ params: v.reportParam, query: v.reportCsvQuery }), ctrl.reportCsv);
 router.get('/policies', ba, validate({ query: v.policiesQuery }), ctrl.policies);
 router.patch('/policies', ba, validate({ body: v.policiesPatch }), ctrl.policiesPatch);

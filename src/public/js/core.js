@@ -777,60 +777,17 @@ document.addEventListener('click', e => {
   startDictation(btn, ta);
 });
 
-/* ---------- CLASS CHECK-IN QR ----------
-   Every session has a code (e.g. HQ-MON7-5958). The instructor flashes it as a QR code
-   and students scan it from the Scan tab in the student portal. The QR holds a link to
-   the check-in page, so a phone's own camera app opens the right page too.
-   Needs js/vendor/qrcode.js on the page that draws it. */
-const checkinLink = code => new URL(url('student_portal/checkin.html'), location.href).href.split('?')[0] + '?s=' + encodeURIComponent(code);
-function sessionQR(code, size = 220) {
-  if (typeof qrcode !== 'function') return '';
-  const q = qrcode(0, 'M'); q.addData(checkinLink(code)); q.make();
-  const n = q.getModuleCount(), m = 4; let d = '';
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x} ${y}h1v1h-1z`;
-  return `<svg class="qr-svg" viewBox="${-m} ${-m} ${n + m * 2} ${n + m * 2}" width="${size}" height="${size}" shape-rendering="crispEdges" role="img" aria-label="Check-in QR code for session ${esc(code)}"><rect x="${-m}" y="${-m}" width="${n + m * 2}" height="${n + m * 2}" fill="#fff"/><path d="${d}" fill="#16213B"/></svg>`;
-}
-/* what a scanner read → session code (accepts the check-in link or a bare code) */
+/* ---------- CHECK-IN QR ----------
+   Each dojo has one QR code (poster) holding a link to student_portal/checkin.html?qr=<dojo.qr_token>, so a phone's own camera
+   opens the check-in page; the Scan tab reads the same code. The server decides what the scan means (POST /student/check-in). */
+/* what a scanner read → the dojo code (accepts the check-in link or the bare code printed under the QR) */
 function codeFromScan(text) {
   text = String(text || '').trim();
-  try { const s = new URL(text).searchParams.get('s'); if (s) return s.trim().toUpperCase(); } catch (_) {}
+  try { const q = new URL(text).searchParams.get('qr'); if (q) return q.trim().toUpperCase(); } catch (_) {}
   return text.toUpperCase();
 }
-const findSession = code => SESSIONS.find(s => s.code === String(code || '').trim().toUpperCase());
-/* full-screen QR for the instructor to flash at the class. Tap anywhere, Esc or the X to close. */
-function showSessionQR(s) {
-  if (!s) return;
-  closeSessionQR();
-  const el = document.createElement('div');
-  el.className = 'qr-full'; el.id = 'qrFull';
-  el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', `Check-in QR for ${s.type} ${timeLabel(s.time)}`);
-  el.innerHTML = `<button type="button" class="qr-full-x" aria-label="Close">${icon('x')}</button>
-    <div class="qr-full-in">
-      <span class="qr-full-eb">Scan to check in</span>
-      <h2>${esc(s.type)} · ${timeLabel(s.time)}</h2>
-      <div class="qr-full-code">${sessionQR(s.code, 600)}</div>
-      <div class="qr-full-lbl">Session code <b>${esc(s.code)}</b></div>
-      <p>Open the student portal, tap <b>Scan</b> and point your camera here.</p>
-    </div>`;
-  document.body.appendChild(el);
-  document.documentElement.classList.add('qr-open');
-  const fs = el.requestFullscreen || el.webkitRequestFullscreen;   // real full screen where the browser allows it (not on iPhone; the overlay still fills the screen)
-  if (fs) { try { const p = fs.call(el); if (p && p.catch) p.catch(() => {}); } catch (_) {} }
-  el.addEventListener('click', closeSessionQR);
-  document.addEventListener('keydown', qrKey);
-  document.addEventListener('fullscreenchange', qrFsChange);
-  el.querySelector('.qr-full-x').focus({ preventScroll: true });
-}
-function qrKey(e) { if (e.key === 'Escape') closeSessionQR(); }
-function qrFsChange() { if (!document.fullscreenElement && $('#qrFull')) closeSessionQR(); }   // left full screen with the browser's own Esc
-function closeSessionQR() {
-  const el = $('#qrFull'); if (!el) return;
-  document.removeEventListener('keydown', qrKey);
-  document.removeEventListener('fullscreenchange', qrFsChange);
-  if (document.fullscreenElement === el && document.exitFullscreen) document.exitFullscreen().catch(() => {});
-  el.remove();
-  document.documentElement.classList.remove('qr-open');
-}
+/* looks like one of our dojo codes (ASK-QR-...). Only a quick filter for the camera; the server checks the code itself. */
+const isDojoCode = code => /^ASK-QR-[A-Z0-9-]{2,80}$/.test(String(code || ''));
 
 function qrSVG(seed0 = 1834, size = 200) {
   // decorative ticket code for the trial booking page (not a real QR)

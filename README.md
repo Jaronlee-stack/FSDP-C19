@@ -24,10 +24,11 @@ Instructors and office staff sign in at `/admin_portal/signin.html`.
 
 ## Main features
 
-- **Bookings and QR check-in:** students book HQ classes and scan the dojo's QR code to check in. External venues use a fixed weekly roster,
-  with make-up classes allowed.
-- **Venues:** a Business Admin imports each venue's Excel roster once (matched by member number; mismatches go to Import issues) and can export
-  venue attendance as CSV.
+- **Bookings and QR check-in:** students book HQ classes lesson by lesson and scan the dojo's QR code to check in. External venues use a fixed
+  weekly roster: a student signs up for a weekly class at their home venue and is booked into every session of it until they leave.
+- **Venues:** staff add or remove students on a class's roster, and a Business Admin can download a venue's rosters as CSV, edit them in a
+  spreadsheet and upload the file again (previewed before anything changes; rows that cannot be applied go to Import issues). Venue
+  attendance exports as CSV.
 - **Telegram bot:** a 1-to-1 bot. A student links their chat with a code emailed to them, then receives reminders and announcements sent from the
   office portal.
 - **Ben (AI assistant):** answers questions from the notes in `Ben Bot/` and passes anything else to the office inbox. Ben also messages
@@ -54,13 +55,12 @@ Create and load the database (in this order):
 
 ```powershell
 createdb FSDP
-psql -d FSDP -f database/db.sql
+psql -d FSDP -f database/database_schema.sql
 psql -d FSDP -f database/seed.sql
 psql -d FSDP -f database/seed_extra.sql
 ```
 
-Then run each file in `database/migrations/` in number order (0003 to 0008). `db.sql` drops and recreates every table, so only run it on an
-empty or throwaway database.
+Then load `database/seed_enrolments.sql` (demo venue rosters). `database_schema.sql` already includes every migration and drops and recreates every table, so only run it on an empty or throwaway database.
 
 Open http://localhost:3000.
 
@@ -107,7 +107,7 @@ All seeded accounts use the password `password123` (local demos only).
 
 ```
 app.js            entry point: Express app, static portals, startup and shutdown
-database/         db.sql (schema), seed files, migrations/, docker/ (Docker init script)
+database/         database_schema.sql (full schema), seed files, docker/ (Docker init script)
 Ben Bot/          Ben's notes (rules, classes, dojos, fees, grading)
 src/
   config/         environment settings and the PostgreSQL pool
@@ -133,4 +133,5 @@ node --test "tests/*.test.js"
 
 - [docs/backend-reference.md](docs/backend-reference.md): full API, accounts and passwords, audit log and security notes
 - [database/README.md](database/README.md): tables and seed rules
-- [docs/venue-roster-import.md](docs/venue-roster-import.md): how venue rosters and attendance work
+- [docs/venue-roster-import.md](docs/venue-roster-import.md): how venue rosters, the roster CSV and attendance work
+- [docs/venue-registration-payment.md](docs/venue-registration-payment.md): planned design for external-venue registration and payment

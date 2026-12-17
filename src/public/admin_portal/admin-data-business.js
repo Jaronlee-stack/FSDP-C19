@@ -50,13 +50,18 @@ Object.assign(ASK.act, {
   baStaffReset: id => act('POST', `/staff/${enc(id)}/reset-password`, {}),
   notifySend: body => act('POST', '/notifications/send', body)
 });
+/* venues: weekly class rosters (front desk and Business Admin) and the roster CSV round-trip (Business Admin) */
 Object.assign(ASK.load, {
-  baVenueMapping: dojo => ASK.get(P(`/venues/${enc(dojo)}/import-mapping`))
+  venueClasses: dojo => ASK.get(P(`/venues/${enc(dojo)}/classes`)),
+  venueRoster: templateId => ASK.get(P(`/venue-classes/${enc(templateId)}/roster`)),
+  baRosterPreview: (dojo, body) => ASK.post(P(`/venues/${enc(dojo)}/roster-csv/preview`), body)   // saves nothing
 });
 Object.assign(ASK.act, {
-  baVenueMappingSave: (dojo, body) => act('PUT', `/venues/${enc(dojo)}/import-mapping`, body),
-  baRosterImport: (dojo, body) => act('POST', `/venues/${enc(dojo)}/roster-import`, body)
+  venueRosterAdd: (templateId, memberNo) => act('POST', `/venue-classes/${enc(templateId)}/roster`, { memberNo }),
+  venueRosterRemove: (templateId, userId) => act('DELETE', `/venue-classes/${enc(templateId)}/roster/${enc(userId)}`, {}),
+  baRosterApply: (dojo, body) => act('POST', `/venues/${enc(dojo)}/roster-csv`, body)
 });
+ASK.baRosterCsv = dojo => ASK.csv(P(`/venues/${enc(dojo)}/roster.csv`), `roster-${dojo}.csv`);
 /* a CSV file the server builds (named by the server) */
 ASK.baVenueCsv = q => ASK.csv(P('/venues/attendance.csv' + qs(q)), 'venue-attendance.csv');
 ASK.baCsv = (kind, params) => ASK.csv(P(`/reports/${enc(kind)}.csv` + qs(params)), `${kind}.csv`);

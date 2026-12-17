@@ -447,7 +447,7 @@ function impRender() {
   if (typeof setCount === 'function') setCount('imports', c.open);
   $('#impStats').innerHTML = bzStat('alert', 'Open', c.open, 'Waiting for a decision') + bzStat('', 'Fixed', c.fixed, 'Matched to a member') + bzStat('', 'Dismissed', c.dismissed, 'Left out of the roll');
   $$('#impTabs .fpill').forEach(b => b.classList.toggle('on', b.dataset.f === IMP.f));
-  $('#impRows').innerHTML = I.filter(i => i.status === IMP.f).map(i => `<div class="row" data-imp="${esc(i.id)}"><span class="av navy">${icon('upload')}</span><div class="grow"><div class="t">${esc(i.issue)}${i.name ? ' · ' + esc(i.name) : ''}</div><div class="d">${esc(i.file)}, row ${i.row} · ${esc(i.detail)}${i.matchedNo ? ` · matched to ${esc(i.matchedNo)}` : ''}</div></div>${i.status === 'open' ? `<div class="acts-inline"><button class="sbtn dark" data-fix="${esc(i.id)}">Fix</button><button class="sbtn" data-dismiss="${esc(i.id)}">Dismiss</button></div>` : pill(i.status === 'fixed' ? 'ok' : 'plain', i.status === 'fixed' ? 'Fixed' : 'Dismissed')}</div>`).join('') || '<p style="color:var(--muted)">Nothing here.</p>';
+  $('#impRows').innerHTML = I.filter(i => i.status === IMP.f).map(i => `<div class="row" data-imp="${esc(i.id)}"><span class="av navy">${icon('upload')}</span><div class="grow"><div class="t">${esc(i.issue)}${i.name ? ' · ' + esc(i.name) : ''}</div><div class="d">${esc(i.file)}, row ${i.row}${i.classCode ? ` · ${esc(i.classCode)}` : ''} · ${esc(i.detail)}${i.matchedNo ? ` · matched to ${esc(i.matchedNo)}` : ''}</div></div>${i.status === 'open' ? `<div class="acts-inline"><button class="sbtn dark" data-fix="${esc(i.id)}">Fix</button><button class="sbtn" data-dismiss="${esc(i.id)}">Dismiss</button></div>` : pill(i.status === 'fixed' ? 'ok' : 'plain', i.status === 'fixed' ? 'Fixed' : 'Dismissed')}</div>`).join('') || '<p style="color:var(--muted)">Nothing here.</p>';
 }
 async function impLoad() {
   const r = await run(() => ASK.load.baImports());
@@ -455,7 +455,7 @@ async function impLoad() {
 }
 function impFix(id) {
   const it = IMP.issues.find(x => x.id === id); if (!it) return;
-  openModal(`<h3 id="modalTitle">Match to a member</h3><p class="sub">${esc(it.issue)} · ${esc(it.name || 'No name')} · ${esc(it.file)}, row ${it.row}</p><div class="fld" style="margin-top:14px"><label for="im-q">Find the member</label><input id="im-q" type="search" autocomplete="off" value="${esc((it.name || '').split(/[\s.]+/)[0])}" autofocus></div><div class="rows" id="im-list"></div><div class="acts"><button class="sbtn dark" id="im-go" disabled>Match and mark fixed</button><button class="sbtn" data-close>Cancel</button></div>`);
+  openModal(`<h3 id="modalTitle">Match to a member</h3><p class="sub">${esc(it.issue)} · ${esc(it.name || 'No name')} · ${esc(it.file)}, row ${it.row}</p>${it.classCode ? `<p class="sub">Matching also puts the member on the roster of ${esc(it.classCode)}.</p>` : ''}<div class="fld" style="margin-top:14px"><label for="im-q">Find the member</label><input id="im-q" type="search" autocomplete="off" value="${esc((it.name || '').split(/[\s.]+/)[0])}" autofocus></div><div class="rows" id="im-list"></div><div class="acts"><button class="sbtn dark" id="im-go" disabled>Match and mark fixed</button><button class="sbtn" data-close>Cancel</button></div>`);
   let pick = null, found = [], seq = 0, t = null;
   const draw = async () => {
     const n = ++seq, r = await run(() => ASK.load.deskMembers({ q: $('#im-q').value.trim(), pageSize: 6 }));
@@ -468,7 +468,7 @@ function impFix(id) {
   $('#im-list').addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (!b) return; pick = b.dataset.pick; $('#im-go').disabled = false; $$('#im-list .row-btn').forEach(x => x.classList.toggle('on', x === b)); });
   $('#im-go').addEventListener('click', async () => {
     if (!(await run(() => ASK.act.baImportDecide(id, { status: 'fixed', memberNo: pick })))) return;
-    closeModal(); await impLoad(); toast('Row matched and marked fixed.');
+    closeModal(); await impLoad(); toast(it.classCode ? `Row fixed and the member is on ${it.classCode}.` : 'Row matched and marked fixed.');
   });
 }
 function impInit() {

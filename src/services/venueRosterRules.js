@@ -1,5 +1,5 @@
 'use strict';
-/* The rule for one row of a venue roster file. Pure: no database, no file reading.
+/* The rule for one row of a venue roster CSV (see venueRosterDiff.js). Pure: no database, no file reading.
    A row enrols the student only if the member number exists, the name matches that member's record after normalising
    (case, accents, punctuation and extra spaces ignored, nothing fuzzy), and the class code is one of the venue's weekly classes.
    Anything else is flagged with the issue type shown on the Import issues page. */

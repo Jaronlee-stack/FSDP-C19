@@ -6,6 +6,7 @@ const packageService = require('../services/packageService');
 const bookingService = require('../services/bookingService');
 const gradingService = require('../services/gradingService');
 const checkinService = require('../services/checkinService');
+const enrolmentService = require('../services/enrolmentService');
 
 const h = fn => asyncHandler(async (req, res) => res.json(await fn(req)));
 const created = fn => asyncHandler(async (req, res) => res.status(201).json(await fn(req)));
@@ -24,6 +25,9 @@ module.exports = {
   cancel: h(req => bookingService.cancel(u(req), req.valid.params.lessonId)),
   bookings: h(req => studentService.upcoming(u(req))),
   checkIn: h(req => checkinService.scan(u(req), req.valid.body.qr)),
+  venueClasses: h(req => enrolmentService.venueClasses(u(req))),
+  enrol: created(req => enrolmentService.enrol(u(req), req.valid.body.templateId)),
+  leave: h(req => enrolmentService.leave(u(req), req.valid.params.templateId)),
   attendance: h(req => studentService.attendance(u(req), req.valid.query.limit)),
   payments: h(req => studentService.payments(u(req))),
   payment: h(req => studentService.payment(u(req), req.valid.params.id)),

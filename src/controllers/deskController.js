@@ -2,6 +2,7 @@
 /* Office desk routes: rosters, guests, follow-ups, notifications and the small counts for the sidebar. Controllers only pass validated input to a service. */
 const { asyncHandler, badRequest } = require('../utils/errors');
 const deskService = require('../services/deskService');
+const enrolmentService = require('../services/enrolmentService');
 const followupService = require('../services/followupService');
 const benFollowupService = require('../services/benFollowupService');
 const notificationService = require('../services/notificationService');
@@ -13,6 +14,10 @@ const u = req => req.user;
 const MAX_RANGE_DAYS = 14;
 
 module.exports = {
+  venueClasses: h(req => enrolmentService.staffClasses(req.valid.params.dojoId)),
+  venueRoster: h(req => enrolmentService.roster(req.valid.params.templateId)),
+  venueRosterAdd: h(req => enrolmentService.staffAdd(u(req), req.valid.params.templateId, req.valid.body.memberNo)),
+  venueRosterRemove: h(req => enrolmentService.staffRemove(u(req), req.valid.params.templateId, req.valid.params.userId)),
   summary: h(req => summaryService.summary(u(req))),
   today: h(req => deskService.today(u(req))),
   rosters: h(req => {

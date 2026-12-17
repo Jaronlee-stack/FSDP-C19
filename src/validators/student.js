@@ -23,6 +23,9 @@ const extension = z.strictObject({
   kind: z.enum(['MC', 'Compassion']), days: z.number().int().min(1).max(120), documentRef: text(255).optional()
 });
 const book = z.strictObject({ lessonId: id });
+/* joining / leaving the weekly roster of a class at the student's home venue */
+const enrol = z.strictObject({ templateId: id });
+const templateParam = z.strictObject({ templateId: id });
 /* the payload printed in a dojo's QR code or written on its NFC tag (dojo.qr_token) */
 const checkIn = z.strictObject({ qr: text(100, 1) });
 const applyGrading = z.strictObject({ sessionId: id, bookFile: text(255, 1), method: METHOD.default('Visa') });
@@ -32,4 +35,4 @@ const feedback = z.strictObject({
 
 const ackLevelUp = z.strictObject({ kind: z.enum(['session', 'promotion']), refId: id });
 
-module.exports = { ackLevelUp, idParam, lessonParam, timetableQuery, attendanceQuery, profilePatch, buyPackage, extension, book, checkIn, applyGrading, feedback };
+module.exports = { ackLevelUp, idParam, lessonParam, timetableQuery, attendanceQuery, profilePatch, buyPackage, extension, book, enrol, templateParam, checkIn, applyGrading, feedback };

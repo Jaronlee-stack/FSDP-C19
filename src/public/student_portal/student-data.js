@@ -82,6 +82,10 @@ ASK.load.profile = async () => ASK.get('/student/profile');
 ASK.load.timetable = async weekStart => ASK.get('/student/timetable' + (weekStart ? `?weekStart=${weekStart}` : ''));
 
 ASK.act.book = lessonId => ASK.post('/student/bookings', { lessonId });
+/* weekly classes at the student's home venue (empty when the home dojo is HQ) and joining / leaving their roster */
+ASK.load.venueClasses = () => ASK.get('/student/venue-classes');
+ASK.act.enrol = templateId => ASK.post('/student/enrolments', { templateId });
+ASK.act.leaveClass = templateId => ASK.del('/student/enrolments/' + encodeURIComponent(templateId));
 ASK.act.cancel = lessonId => ASK.del('/student/bookings/' + encodeURIComponent(lessonId));
 ASK.act.buy = (packageId, method = 'Visa') => ASK.post('/student/packages', { packageId, method });
 ASK.act.extension = (packId, body) => ASK.post(`/student/packages/${encodeURIComponent(packId)}/extension-requests`, body);

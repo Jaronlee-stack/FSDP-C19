@@ -6,7 +6,7 @@ const policyService = require('../services/policyService');
 const timetableService = require('../services/timetableService');
 const closureService = require('../services/closureService');
 const importService = require('../services/importService');
-const venueImportService = require('../services/venueImportService');
+const venueRosterCsvService = require('../services/venueRosterCsvService');
 const h = fn => asyncHandler(async (req, res) => res.json(await fn(req)));
 const created = fn => asyncHandler(async (req, res) => res.status(201).json(await fn(req)));
 const u = req => req.user;
@@ -27,9 +27,13 @@ module.exports = {
     res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${filename}"`, 'Cache-Control': 'no-store' });
     res.send(csv);
   }),
-  venueMapping: h(req => venueImportService.getMapping(req.valid.params.dojoId)),
-  saveVenueMapping: h(req => venueImportService.saveMapping(u(req), req.valid.params.dojoId, req.valid.body)),
-  importVenueRoster: h(req => venueImportService.importRoster(u(req), req.valid.params.dojoId, req.valid.body)),
+  rosterCsv: asyncHandler(async (req, res) => {
+    const { filename, csv } = await venueRosterCsvService.download(req.valid.params.dojoId);
+    res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${filename}"`, 'Cache-Control': 'no-store' });
+    res.send(csv);
+  }),
+  rosterCsvPreview: h(req => venueRosterCsvService.preview(u(req), req.valid.params.dojoId, req.valid.body)),
+  rosterCsvApply: h(req => venueRosterCsvService.apply(u(req), req.valid.params.dojoId, req.valid.body)),
   venueCsv: asyncHandler(async (req, res) => {
     const { filename, csv } = await reportService.venueCsv(req.valid.query);
     res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${filename}"`, 'Cache-Control': 'no-store' });

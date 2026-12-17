@@ -34,7 +34,7 @@ const actorOf = user => ({ role: 'admin', id: user.id });
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const fmtShort = ymd => `${Number(ymd.slice(8, 10))} ${MON[Number(ymd.slice(5, 7)) - 1]}`;
 const money = n => `S$${Number.isInteger(n) ? n : n.toFixed(2)}`;
-const HOW = { online: 'Online', desk: 'Desk', 'walk-in': 'Walk-in', waitlist: 'Waitlist offer' };
+const HOW = { online: 'Online', desk: 'Desk', 'walk-in': 'Walk-in', waitlist: 'Waitlist offer', roster: 'Weekly roster', 'make-up': 'Make-up' };
 const STATUS_OUT = { Booked: 'booked', Attended: 'present', 'No-Show': 'noshow' };
 const TRIAL_BLOCKED = ['Intermediate', 'Advanced', 'Weapons'];
 
