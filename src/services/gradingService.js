@@ -10,6 +10,7 @@ const paymentModel = require('../models/paymentModel');
 const policyModel = require('../models/policyModel');
 const { nextId } = require('../models/ids');
 const rules = require('./gradingRules');
+const stripeService = require('./stripeService');
 const auditService = require('./auditService');
 
 /* grading figures for a student's next rank (null at the top rank). Runs on `db` (a transaction client or the pool). */
@@ -68,12 +69,31 @@ async function apply(user, { sessionId, bookFile, method }) {
     const policies = await policyModel.getAll(tx);
     const late = !!session.application_close_date && today > session.application_close_date;
     const fee = feeShape(next, late, policies);
+    const itemName = `Grading fee · ${next.name}`;
     const payId = await nextId(tx, 'payment', 'id', 'L-', 4);
     const invoiceNo = await nextId(tx, 'payment', 'invoice_no', 'INV-', 7);
-    await paymentModel.insertPaid({ id: payId, invoiceNo, userId: user.id, item: `Grading fee · ${next.name}`, kind: 'Grading fee', amount: fee.total, method, at: now }, tx);
     const appId = await nextId(tx, 'grading_application', 'id', 'GA-', 2);
+
+    /* Stripe path: record the fee as Processing behind a PaymentIntent, submit the application,
+       and return the clientSecret. The webhook marks the fee Paid (or Failed, which withdraws the application). */
+    if (stripeService.isEnabled()) {
+      const intent = await stripeService.createIntent({
+        amountCents: Math.round(fee.total * 100), currency: 'sgd', description: `${itemName} (${invoiceNo})`,
+        metadata: { paymentId: payId, invoiceNo, userId: user.id, kind: 'Grading fee', applicationId: appId }
+      });
+      await paymentModel.insertProcessing({ id: payId, invoiceNo, userId: user.id, item: itemName, kind: 'Grading fee', amount: fee.total, method: 'Stripe', channel: 'online', at: now, intentId: intent.id }, tx);
+      await gradingModel.insertApplication({ id: appId, userId: user.id, fromRank: profile.rank_id, toRank: next.id, sessionId: session.id, at: now, note: `Membership book uploaded (${bookFile}) · fee pending`.slice(0, 500), paymentId: payId }, tx);
+      return {
+        requiresPayment: true, clientSecret: intent.client_secret, publishableKey: stripeService.publishableKey(),
+        application: { id: appId, status: 'Submitted', sessionId: session.id, total: fee.total, date: now }, fee,
+        payment: { id: payId, invoiceNo, amount: fee.total, method: 'Stripe', status: 'Processing', date: null }
+      };
+    }
+
+    /* Fallback mock (Stripe not configured): record as Paid immediately. */
+    await paymentModel.insertPaid({ id: payId, invoiceNo, userId: user.id, item: itemName, kind: 'Grading fee', amount: fee.total, method, at: now }, tx);
     await gradingModel.insertApplication({ id: appId, userId: user.id, fromRank: profile.rank_id, toRank: next.id, sessionId: session.id, at: now, note: `Membership book uploaded (${bookFile}) · fee paid`.slice(0, 500), paymentId: payId }, tx);
-    return { application: { id: appId, status: 'Submitted', sessionId: session.id, total: fee.total, date: now }, fee, payment: { id: payId, invoiceNo, amount: fee.total, method, status: 'Paid', date: now } };
+    return { requiresPayment: false, application: { id: appId, status: 'Submitted', sessionId: session.id, total: fee.total, date: now }, fee, payment: { id: payId, invoiceNo, amount: fee.total, method, status: 'Paid', date: now } };
   });
 }
 

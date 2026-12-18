@@ -11,6 +11,8 @@ const guestModel = require('../models/guestModel');
 const sessionModel = require('../models/sessionModel');
 const attendanceModel = require('../models/attendanceModel');
 const closureModel = require('../models/closureModel');
+const pendingTrialModel = require('../models/pendingTrialModel');
+const stripeService = require('./stripeService');
 const { nextId } = require('../models/ids');
 
 /* id -> [stored pass_type, price (S$), needs: 'session' | 'first' | 'time', days the pass is valid including the first day] */
@@ -70,11 +72,53 @@ async function book(input) {
       await guestModel.updateContact(user.id, input.name, input.mobile, tx);
     }
     if (passType === 'trial' && (await guestModel.hasTrial(user.id, tx))) throw conflict('A trial session is once per person.', 'TRIAL_USED');
+
+    /* Stripe pay-upfront: park the booking in pending_trial and charge first. The webhook
+       creates the guest_pass (and class booking) once the charge succeeds. The amount comes
+       from the PASSES table above, never from the client. */
+    if (stripeService.isEnabled()) {
+      const intent = await stripeService.createIntent({
+        amountCents: Math.round(amount * 100), currency: 'sgd', description: `${passType} pass`,
+        metadata: { kind: 'Trial', passType }
+      });
+      const ptId = await nextId(tx, 'pending_trial', 'id', 'PT-', 3);
+      await pendingTrialModel.insert({ id: ptId, intentId: intent.id, userId: user.id, passType, amount, lessonId: session ? session.lesson_id : null, bookingDate: input.date, validDays: days }, tx);
+      return { requiresPayment: true, reference: ptId, clientSecret: intent.client_secret, publishableKey: stripeService.publishableKey(),
+        guestId: user.id, passId: input.passId, passType, amount, lessonId: session ? session.lesson_id : null, date: input.date, today };
+    }
+
+    /* Fallback mock (Stripe off): issue the pass immediately. */
     const passRef = await nextId(tx, 'guest_pass', 'id', 'GP-', 2);
     await guestModel.insertPass({ id: passRef, userId: user.id, passType, amount, at: now, validUntil: passType === 'trial' ? null : clock.addDays(input.date, days - 1) }, tx);
     if (session) await attendanceModel.addGuestBooking(session.lesson_id, user.id, now, tx);
-    return { reference: passRef, guestId: user.id, passId: input.passId, passType, amount, lessonId: session ? session.lesson_id : null, date: input.date, today };
+    return { requiresPayment: false, reference: passRef, guestId: user.id, passId: input.passId, passType, amount, lessonId: session ? session.lesson_id : null, date: input.date, today };
   });
 }
 
-module.exports = { sessionsOn, book, PASSES };
+/* Called by the Stripe webhook when a trial charge settles. On success, create the guest_pass
+   (and the class booking if one was chosen); on failure, mark the pending row failed. Idempotent. */
+async function completeByIntent(intentId, succeeded) {
+  return withTx(async tx => {
+    const pt = await pendingTrialModel.getByIntent(intentId, tx);
+    if (!pt) return { matched: false };
+    if (pt.payment_status !== 'processing') return { matched: true, already: pt.payment_status };
+    if (!succeeded) { await pendingTrialModel.markFailed(pt.id, tx); return { matched: true, status: 'failed' }; }
+
+    const now = clock.now();
+    const passRef = await nextId(tx, 'guest_pass', 'id', 'GP-', 2);
+    const validUntil = pt.pass_type === 'trial' ? null : clock.addDays(pt.booking_date, pt.valid_days - 1);
+    await guestModel.insertPass({ id: passRef, userId: pt.user_id, passType: pt.pass_type, amount: pt.amount, at: now, validUntil }, tx);
+    if (pt.lesson_id) await attendanceModel.addGuestBooking(pt.lesson_id, pt.user_id, now, tx);
+    await pendingTrialModel.markPaid(pt.id, passRef, tx);
+    return { matched: true, status: 'paid', reference: passRef };
+  });
+}
+
+/* public, anonymous: the trial page polls this after paying */
+async function publicStatus(reference) {
+  const pt = await pendingTrialModel.get(reference);
+  if (!pt) throw notFound('Booking not found.', 'TRIAL_NOT_FOUND');
+  return { reference: pt.id, paymentStatus: pt.payment_status, passId: pt.guest_pass_id || null, done: pt.payment_status === 'paid' };
+}
+
+module.exports = { sessionsOn, book, completeByIntent, publicStatus, PASSES };

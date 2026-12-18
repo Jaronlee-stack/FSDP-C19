@@ -364,14 +364,42 @@ function takePayment(pre = {}) {
     $('#tp-item').addEventListener('change', sum);
   }
   sum();
+  const showReceipt = l => {
+    openModal(`<h3 id="modalTitle">Payment received</h3><p class="sub">${esc(l.name)} · ${esc(l.item)}</p><div class="kv"><div><span>Amount</span><span>${money(l.amt)}</span></div><div><span>Method</span><span>Stripe</span></div><div><span>Invoice</span><span>${esc(l.inv)}</span></div></div><div class="acts"><button class="sbtn dark" id="tp-pdf">${icon('download')}Download receipt (PDF)</button><button class="sbtn" data-close>Done</button></div>`);
+    $('#tp-pdf').addEventListener('click', () => receiptPDF(l));
+  };
   $('#tp-go').addEventListener('click', async () => {
     const btn = $('#tp-go'); btn.disabled = true; btn.textContent = 'Waiting for Stripe…';
     let out;
     try { out = led ? await ASK.act.deskCollect(led.id) : await ASK.act.deskTakePayment(m.no, $('#tp-item').value); }
     catch (e) { btn.disabled = false; btn.textContent = 'Charge with Stripe'; ASK.errToast(e); return; }
-    const l = ASK.map.ledgerRow(out.payment);
-    openModal(`<h3 id="modalTitle">Payment received</h3><p class="sub">${esc(l.name)} · ${esc(l.item)}</p><div class="kv"><div><span>Amount</span><span>${money(l.amt)}</span></div><div><span>Method</span><span>Stripe</span></div><div><span>Invoice</span><span>${esc(l.inv)}</span></div></div><div class="acts"><button class="sbtn dark" id="tp-pdf">${icon('download')}Download receipt (PDF)</button><button class="sbtn" data-close>Done</button></div>`);
-    $('#tp-pdf').addEventListener('click', () => receiptPDF(l));
+
+    /* Stripe returns a clientSecret: show the Payment Element on the desk screen and confirm. */
+    if (out.requiresPayment) {
+      const Stripe = await ASK.loadStripeJs();
+      const amt = out.payment.amount;
+      openModal(`<h3 id="modalTitle">Charge ${money(amt)}</h3><p class="sub">Card or PayNow · Stripe test mode (card 4242 4242 4242 4242).</p>
+        <div id="tp-el" style="margin:16px 0;min-height:40px"></div>
+        <div class="acts"><button class="sbtn dark" id="tp-pay">Pay ${money(amt)}</button><button class="sbtn" data-close>Cancel</button></div>
+        <div id="tp-msg" class="sub" style="margin-top:10px"></div>`);
+      const stripe = Stripe(out.publishableKey);
+      const elements = stripe.elements({ clientSecret: out.clientSecret, appearance: { theme: 'stripe' } });
+      elements.create('payment').mount('#tp-el');
+      const msg = t => { const el = $('#tp-msg'); if (el) el.textContent = t; };
+      $('#tp-pay').addEventListener('click', async () => {
+        const pb = $('#tp-pay'); pb.disabled = true; msg('Processing…');
+        const { error } = await stripe.confirmPayment({ elements, confirmParams: { return_url: location.href }, redirect: 'if_required' });
+        if (error) { pb.disabled = false; msg(error.message || 'Payment failed.'); return; }
+        msg('Confirming…');
+        const status = await ASK.waitForPayment(out.payment.id);
+        if (status === 'Paid') { showReceipt(ASK.map.ledgerRow(out.payment)); await refreshPage(); toast('Payment recorded.'); }
+        else { closeModal(); await refreshPage(); toast(status === 'Failed' ? 'That payment did not go through.' : 'Payment is still processing.', status === 'Failed' ? 'bad' : 'info'); }
+      });
+      return;
+    }
+
+    /* fallback mock: already Paid */
+    showReceipt(ASK.map.ledgerRow(out.payment));
     await refreshPage();
     toast('Payment recorded.');
   });

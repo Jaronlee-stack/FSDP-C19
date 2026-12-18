@@ -33,9 +33,10 @@ jobs:
       - name: Run Jest tests
         run: npm test -- --runInBand
 
-      # 5. Enable automatic merge
+      # 5. Enable automatic merge (best-effort: skipped quietly if the repo disallows auto-merge)
       - name: Enable automatic merge
         if: success()
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_URL: ${{ github.event.pull_request.html_url }}

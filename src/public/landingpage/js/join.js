@@ -255,6 +255,45 @@ function updatePayLock() {
   $('#payHint').textContent = ok ? 'All set. Drag the button to the right to pay.' : `To unlock payment: ${need.join(', ')}.`;
 }
 
+/* Stripe checkout overlay for the public join form. Resolves with { status, memberNo }
+   when the account is activated, or null if the applicant cancels. On a failed charge
+   it lets them try again (another card/PayNow) before cancelling. */
+async function payRegistration(out, d) {
+  const Stripe = await ASK.loadStripeJs();
+  const ov = document.createElement('div');
+  ov.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(10,15,30,.55);display:flex;align-items:center;justify-content:center;padding:16px';
+  ov.innerHTML = `<div style="background:#fff;border-radius:16px;max-width:440px;width:100%;padding:24px;font:15px/1.5 system-ui,sans-serif;color:#16213B">
+      <h3 style="margin:0 0 4px">Pay ${money(out.total)}</h3>
+      <p style="margin:0 0 16px;color:#6b7280;font-size:13px">Card or PayNow · Stripe test mode (card 4242 4242 4242 4242).</p>
+      <div id="rp-el" style="min-height:40px;margin-bottom:16px"></div>
+      <div style="display:flex;gap:10px"><button id="rp-pay" style="flex:1;padding:12px;border:0;border-radius:10px;background:#635bff;color:#fff;font-weight:700;cursor:pointer">Pay ${money(out.total)}</button>
+      <button id="rp-cancel" style="padding:12px 16px;border:1px solid #e3e6ef;border-radius:10px;background:#fff;cursor:pointer">Cancel</button></div>
+      <div id="rp-msg" style="margin-top:12px;font-size:13px;color:#b42318"></div></div>`;
+  document.body.appendChild(ov);
+  const stripe = Stripe(out.publishableKey);
+  const elements = stripe.elements({ clientSecret: out.clientSecret, appearance: { theme: 'stripe' } });
+  elements.create('payment').mount('#rp-el');
+  const msg = t => { ov.querySelector('#rp-msg').textContent = t || ''; };
+
+  return new Promise(resolve => {
+    ov.querySelector('#rp-cancel').addEventListener('click', () => {
+      ov.remove();
+      toast('Registration saved but not paid. Visit the counter to complete it.', 'info');
+      resolve(null);
+    });
+    ov.querySelector('#rp-pay').addEventListener('click', async () => {
+      const pay = ov.querySelector('#rp-pay'); pay.disabled = true; msg('');
+      const { error } = await stripe.confirmPayment({ elements, confirmParams: { return_url: location.href }, redirect: 'if_required' });
+      if (error) { pay.disabled = false; msg((error.message || 'Payment failed.') + ' Try another card or PayNow, or cancel.'); return; }
+      msg('Confirming your membership…'); pay.textContent = 'Please wait…';
+      const res = await ASK.waitForRegistration(out.applicationId);
+      if (res.status === 'activated') { ov.remove(); resolve(res); }
+      else if (res.status === 'failed') { pay.disabled = false; pay.textContent = `Pay ${money(out.total)}`; msg('That payment did not go through. Try another card or PayNow, or cancel.'); }
+      else { ov.remove(); toast('Payment is processing. HQ will activate your membership shortly.', 'info'); resolve({ status: 'pending', memberNo: null }); }
+    });
+  });
+}
+
 async function completeRegistration() {
   const d = regData();
   const signer = regMinor() ? `${val('r-gname')} (parent/guardian)` : d.name;
@@ -273,6 +312,16 @@ async function completeRegistration() {
   }
   /* the password is not kept anywhere on the page once it has been sent */
   ['r-pw', 'r-pw2'].forEach(id => { const el = $('#' + id); el.value = ''; el.type = 'password'; });
+
+  /* Stripe pay-upfront: collect payment now. The account is created by the webhook once the
+     charge succeeds, so we poll the public status endpoint before showing the welcome screen.
+     On failure the applicant can try another method or cancel (resolve at the counter). */
+  if (out.requiresPayment) {
+    const paid = await payRegistration(out, d);
+    if (!paid) { $('#regSlide').reset(); return; }   // cancelled; application stays unactivated
+    out = { ...out, memberNo: paid.memberNo, activated: paid.status === 'activated' };
+  }
+
   reg.total = out.total;
   const no = out.memberNo || 'Awaiting activation', joined = fmtDate(TODAY);
   reg.done = { ...d, no, joined, inv: out.applicationId, signer, activated: !!out.activated };

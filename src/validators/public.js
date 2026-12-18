@@ -35,4 +35,6 @@ const registrationBase = z.strictObject({
 
 const registration = registrationBase.superRefine(passwordRules);
 
-module.exports = { sessionsQuery, trialBooking, registration, registrationBase, passwordRules };
+const idParam = z.strictObject({ id: z.string().trim().min(1).max(100).refine(noNul, 'Invalid characters.') });
+
+module.exports = { sessionsQuery, trialBooking, registration, registrationBase, passwordRules, idParam };

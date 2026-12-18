@@ -18,6 +18,7 @@ const sentLogModel = require('../models/sentLogModel');
 const referenceModel = require('../models/referenceModel');
 const { nextId } = require('../models/ids');
 const packageService = require('./packageService');
+const stripeService = require('./stripeService');
 const auditService = require('./auditService');
 
 /* dogi prices are fixed by the shop; the client only picks the type */
@@ -143,12 +144,68 @@ async function register(input, { reviewerId = null, hold = false, actor = null }
     const rows = rules.filter(r => r.id !== 'guardian' || group === 'Child');
     for (const r of rows) await applicationModel.insertChecklist(id, r.id, !!done[r.id], tx);
     const passes = !hold && rows.filter(r => r.enabled).every(r => done[r.id]);   // hold: a Business Admin has to look first (carried-over grade)
+
+    /* Stripe pay-upfront: when the application would auto-activate, don't create the account yet.
+       Charge first (anonymous applicant), store the intent on the application, and let the webhook
+       activate the account once Stripe confirms. The amount is quote().total, never trusted from the client. */
+    if (passes && stripeService.isEnabled()) {
+      const intent = await stripeService.createIntent({
+        amountCents: Math.round(q.total * 100), currency: 'sgd', description: `Membership registration (${id})`,
+        metadata: { kind: 'Registration', applicationId: id }
+      });
+      await applicationModel.attachIntent(id, intent.id, tx);
+      return { applicationId: id, memberNo: null, status: 'Submitted', activated: false, requiresPayment: true,
+        clientSecret: intent.client_secret, publishableKey: stripeService.publishableKey(), total: q.total, joinedOn: today, lines: q.lines };
+    }
+
     let memberNo = null;
     if (passes) {
       const out = await activate(tx, app, q.lines, { reviewerId, note: reviewerId ? 'Registered at the desk.' : 'All checks passed.', actor });
       memberNo = out.memberNo;
     }
-    return { applicationId: id, memberNo, status: passes ? 'Approved' : 'Submitted', activated: passes, total: q.total, joinedOn: today, lines: q.lines };
+    return { applicationId: id, memberNo, status: passes ? 'Approved' : 'Submitted', activated: passes, requiresPayment: false, total: q.total, joinedOn: today, lines: q.lines };
+  });
+}
+
+/* Called by the Stripe webhook when a registration charge settles. On success, activate the
+   account (idempotently); on failure, mark the application's payment failed so it can be retried
+   or resolved at the counter. The account and its payment rows are created only here, as Paid. */
+async function activateByIntent(intentId, succeeded) {
+  return withTx(async tx => {
+    const app = await applicationModel.getByIntent(intentId, tx);
+    if (!app) return { matched: false };
+    if (app.status === 'Approved') return { matched: true, alreadyActivated: true };   // webhook re-delivery
+    if (!succeeded) {
+      await applicationModel.setPaymentStatus(app.id, 'failed', tx);
+      return { matched: true, status: 'failed' };
+    }
+    const policies = await policyModel.getAll(tx);
+    const def = await packageModel.getDef(app.package_id, tx);
+    const dogiType = (app.dogi_choice || '').split(', size ')[0], dogiSize = (app.dogi_choice || '').split(', size ')[1] || null;
+    const appObj = {
+      id: app.id, fullName: app.full_name, dojoId: app.dojo_id, group: app.applicant_group, age: app.age, gender: app.gender, phone: app.phone, email: app.email,
+      emergencyContact: app.emergency_contact, medical: app.medical_declaration, dogiType: DOGI_PRICE[dogiType] !== undefined ? dogiType : null, dogiSize,
+      packageId: app.package_id, signer: app.signer, dob: null, rankId: null, passwordHash: app.password_hash || null
+    };
+    const lines = def ? quote({ age: app.age, def, dogi: { type: appObj.dogiType || Object.keys(DOGI_PRICE)[0] } }, policies).lines : [];
+    const out = await activate(tx, appObj, lines, { note: 'Activated after online payment.', actor: null });
+    await applicationModel.setPaymentStatus(app.id, 'paid', tx);
+    return { matched: true, status: 'paid', memberNo: out.memberNo, userId: out.userId };
+  });
+}
+
+/* Public, anonymous: the applicant's page polls this after paying to learn whether the
+   webhook has activated the account yet. Returns only non-sensitive status fields. */
+async function publicStatus(applicationId) {
+  return withTx(async tx => {
+    const row = await applicationModel.getForActivation(applicationId, tx);
+    if (!row) throw notFound('Application not found.', 'APPLICATION_NOT_FOUND');
+    const activated = row.status === 'Approved';
+    const memberNo = activated ? (await studentModel.getProfile(row.user_id, tx).catch(() => null)) : null;
+    return {
+      applicationId: row.id, status: row.status, paymentStatus: row.payment_status, activated,
+      memberNo: memberNo ? memberNo.member_no : null
+    };
   });
 }
 
@@ -173,4 +230,4 @@ async function activateApplication(tx, applicationId, reviewerId, { rankId = nul
   return activate(tx, app, lines, { reviewerId, note: 'Activated by staff.', actor });
 }
 
-module.exports = { register, activate, activateApplication, quote, evaluate, discountPct, DOGI_PRICE };
+module.exports = { register, activate, activateApplication, activateByIntent, publicStatus, quote, evaluate, discountPct, DOGI_PRICE };
