@@ -1,4 +1,4 @@
--- Demo weekly rosters at external venues. Run AFTER db.sql, the seed files and every migration (it needs class_enrollment).
+-- Demo weekly rosters at external venues. Run AFTER database_schema.sql and the other seed files (it needs class_enrollment).
 -- Up to 3 active members of each venue are put on each of that venue's weekly classes they may join, and booked into its
 -- coming (Scheduled) sessions, exactly as a sign-up in the portal would do. Safe to run more than once.
 

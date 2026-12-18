@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node app.js",
     "dev": "node --watch app.js",
-    "test": "node scripts/placeholder-test.js",
+    "test": "npm run test:checkin && npm run test:venues",
     "test:checkin": "node --test tests/checkinRules.test.js tests/checkinService.test.js",
     "test:venues": "node --test tests/csv.test.js tests/venueRosterRules.test.js tests/venueRosterDiff.test.js tests/enrolmentRules.test.js"
   },

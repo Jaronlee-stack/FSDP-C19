@@ -4,13 +4,16 @@ Schema and fake seed data for the Aikido Shinju-Kai management system. Derived f
 
 ## Set up
 
-```bash
-createdb ask_dojo
-psql -d ask_dojo -f database/database_schema.sql   # full schema with every migration (drops and recreates its own tables)
-psql -d ask_dojo -f database/seed.sql   # demo data, one transaction
+```powershell
+createdb FSDP
+psql -d FSDP -v ON_ERROR_STOP=1 -f database/database_schema.sql
+psql -d FSDP -v ON_ERROR_STOP=1 -f database/seed.sql
+psql -d FSDP -v ON_ERROR_STOP=1 -f database/seed_extra.sql
+psql -d FSDP -v ON_ERROR_STOP=1 -f database/seed_admins.sql
+psql -d FSDP -v ON_ERROR_STOP=1 -f database/seed_enrolments.sql
 ```
 
-`database_schema.sql` only drops the tables it owns. Run it on a dedicated database. Re-running it empties those tables, so run `seed.sql` again afterwards.
+`database_schema.sql` already includes every migration. It drops and recreates its own tables, so run it only on an empty database. Re-running it empties those tables, so load the seed files again afterwards.
 
 ## Seed rules
 
@@ -108,7 +111,7 @@ Added when the Express API was built. All are additive; no column was renamed or
 
 ### Round 2: member passwords, forced change, audit log
 
-Also additive (`db.sql` still drops and recreates everything, so the file can be re-run; `seed.sql` was updated for the new columns).
+Also additive. `database_schema.sql` already includes these changes and still drops and recreates everything, so it can be re-run on an empty database. `seed.sql` was updated for the new columns.
 
 | Change | Why |
 |---|---|
@@ -118,10 +121,8 @@ Also additive (`db.sql` still drops and recreates everything, so the file can be
 | `audit_log` (`id BIGINT GENERATED ALWAYS AS IDENTITY`, `occurred_at`, `actor_user_id` FK to `users` `ON DELETE SET NULL`, `actor_name`, `actor_role`, `actor_admin_type`, `action` CHECK `group.verb`, `entity_type`, `entity_id`, `summary`, `details JSONB`, `ip`, `user_agent`) with indexes on time, actor, action and entity | One row per audited action, written in the same transaction as the change. The actor's name, role and admin type are copied so a row stays readable later. |
 | Function `audit_log_guard()` and triggers `audit_log_no_change` (`BEFORE UPDATE OR DELETE`, per row) and `audit_log_no_truncate` (`BEFORE TRUNCATE`) | Makes `audit_log` append-only: any UPDATE, DELETE or TRUNCATE raises "audit_log is append-only". The one exception is the FK action `ON DELETE SET NULL` (only `actor_user_id` going to `NULL`, every other column unchanged). |
 
-**Removing old audit rows** is a DBA task outside the application: a superuser or the table owner can `DROP TRIGGER audit_log_no_change ON audit_log;` (and `audit_log_no_truncate`), archive or delete the rows, and create the triggers again from `db.sql`. `DROP TABLE audit_log` also works (db.sql does it on a full reset, which is why loading `db.sql` and `seed.sql` twice still works).
+**Removing old audit rows** is a DBA task outside the application: a superuser or the table owner can `DROP TRIGGER audit_log_no_change ON audit_log;` (and `audit_log_no_truncate`), archive or delete the rows, and create the triggers again from `database_schema.sql`. `DROP TABLE audit_log` also works (`database_schema.sql` does it on a full reset, which is why loading the schema and the seed files twice still works).
 
 ## Verification
 
-The backend harness (`.be-tmp/verify/run-all.mjs`) loads `db.sql` and `seed.sql` before every suite; `api-audit.mjs` also loads them twice in a row and checks that `v_grading_conflict` returns 0 rows and that UPDATE, DELETE and TRUNCATE on `audit_log` are refused.
-
-`psql` was not installed on the machine that produced this schema, so it was verified with PGlite (real PostgreSQL 18 compiled to WASM). The script is `.db-tmp/verify.mjs`; results are in `.db-tmp/verify.log`. `.db-tmp/agree.mjs` loads `data.js`, `store.js` and `core.js` with a pinned clock (2026-11-06) and compares the prototype data with the seed; results are in `.db-tmp/agree.log`.
+`npm test` runs the unit tests for check-in and venue rosters (no database needed). To check the data, `v_grading_conflict` must return 0 rows, and `UPDATE`, `DELETE` and `TRUNCATE` on `audit_log` must be refused.

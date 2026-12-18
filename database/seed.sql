@@ -1,7 +1,7 @@
 -- =====================================================================
 -- ASK / Aikido Shinju-Kai: seed data (fake, for development only)
 -- =====================================================================
--- Run AFTER database/db.sql:   psql -d ask_dojo -f database/seed.sql
+-- Run AFTER database/database_schema.sql:   psql -d FSDP -f database/seed.sql
 -- anchor: today = 2026-11-06 (Fri). Every seeded date/timestamp lies between
 -- 2025-11-06 and 2027-11-06. The only exceptions are student_profile.dob and
 -- student_profile.joined_on (real historical facts, stored as they are).
@@ -671,7 +671,7 @@ INSERT INTO import_issue (id, file_name, row_no, issue_type, person_name, detail
 ('I-03', 'bedok-roll-oct.csv', 6, 'Pipeline error', NULL, 'Row could not be read: unexpected date format', 'open');
 
 -- ---------------------------------------------------------------------
--- 8. Audit log (sample history; the table is append-only, see db.sql)
+-- 8. Audit log (sample history; the table is append-only, see database_schema.sql)
 -- ---------------------------------------------------------------------
 INSERT INTO audit_log (occurred_at, actor_user_id, actor_name, actor_role, actor_admin_type, action, entity_type, entity_id, summary, details, ip, user_agent) VALUES
 ('2026-09-15 09:02+08', 'ADM-001', 'Grace Lim', 'admin', 'business', 'auth.login', 'user', 'ADM-001', 'Signed in', '{"portal":"admin"}', '10.0.0.12', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0'),
